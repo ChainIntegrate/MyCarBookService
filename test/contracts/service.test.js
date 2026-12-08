@@ -1,4 +1,4 @@
-// MyCarBook Service contracts (docs/DESIGN.md §6). Each requirement has a test that tries to get round
+// MyCarBook Service contracts (docs/DESIGN.md §6, §11). Each requirement has a test that tries to get round
 // it and checks it is refused.
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
@@ -7,67 +7,44 @@ const { loadFixture, time } = require("@nomicfoundation/hardhat-toolbox/network-
 const ROLE = { WORKSHOP: 1, BODY_SHOP: 2, DEALER: 4, MANUFACTURER: 5 };
 const STATUS = { None: 0, Active: 1, Superseded: 2, Conflict: 3 };
 const ADMIN_PERMS = 0x7f3f06n; // up-onboarding's administrator key
-const ACCESS_PERMS = 0x800n | 0x40000n | 0x200000n | 0x400000n; // up-onboarding's access key (SIGN included)
+const ACCESS_PERMS = 0x800n | 0x40000n | 0x200000n | 0x400000n; // up-onboarding's access key (SIGN, no EDITPERMISSIONS)
 const DAY = 24 * 3600;
+const YEAR = 365 * DAY;
 
 const id = (s) => ethers.id(s);
 const ref = (s) => ethers.toUtf8Bytes(`ipfs://Qm${s}`);
 const commit = (km, salt) => ethers.solidityPackedKeccak256(["uint256", "bytes32"], [km, salt]);
 
+const V = [
+  { name: "nonce", type: "uint256" },
+  { name: "validFrom", type: "uint256" },
+  { name: "deadline", type: "uint256" },
+];
 const TYPES = {
-  RecordService: [
-    { name: "signer", type: "address" },
-    { name: "payloadHash", type: "bytes32" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
-  ShareRecordKey: [
-    { name: "signer", type: "address" },
-    { name: "recordId", type: "bytes32" },
-    { name: "wrapHash", type: "bytes32" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
+  RecordService: [{ name: "signer", type: "address" }, { name: "payloadHash", type: "bytes32" }, ...V],
+  ShareRecordKey: [{ name: "signer", type: "address" }, { name: "recordId", type: "bytes32" }, { name: "wrapHash", type: "bytes32" }, ...V],
   IssueVehicle: [
     { name: "signer", type: "address" },
     { name: "vehicleId", type: "bytes32" },
     { name: "contentHash", type: "bytes32" },
     { name: "recordRefHash", type: "bytes32" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
+    ...V,
   ],
-  CancelNonce: [
-    { name: "signer", type: "address" },
-    { name: "cancelled", type: "uint256" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
-  SetOperator: [
-    { name: "operator", type: "address" },
-    { name: "enabled", type: "bool" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
-  SetData: [
-    { name: "dataKeys", type: "bytes32[]" },
-    { name: "dataValuesHash", type: "bytes32" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
-  TransferOwnership: [
-    { name: "newOwner", type: "address" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
-  AcceptOwnership: [
-    { name: "newOwner", type: "address" },
-    { name: "nonce", type: "uint256" },
-    { name: "deadline", type: "uint256" },
-  ],
+  SetOperator: [{ name: "operator", type: "address" }, { name: "enabled", type: "bool" }, ...V],
+  SetData: [{ name: "dataKeys", type: "bytes32[]" }, { name: "dataValuesHash", type: "bytes32" }, ...V],
+  TransferOwnership: [{ name: "newOwner", type: "address" }, ...V],
+  CancelOwnershipTransfer: [{ name: "pendingOwner", type: "address" }, ...V],
+  AcceptOwnership: [{ name: "newOwner", type: "address" }, ...V],
+  CancelNonces: [{ name: "signer", type: "address" }, { name: "nonces", type: "uint256[]" }, ...V],
 };
 
 let nonceCounter = 1n;
-const nextNonce = () => nonceCounter++;
+
+/** A validity as the apps make it: from a minute ago, for `seconds`. */
+async function validity(seconds = 3600, over = {}) {
+  const now = BigInt(await time.latest());
+  return { nonce: nonceCounter++, validFrom: now - 60n, deadline: now + BigInt(seconds), ...over };
+}
 
 async function sign(wallet, registry, typeName, value) {
   const { chainId } = await ethers.provider.getNetwork();
@@ -75,47 +52,36 @@ async function sign(wallet, registry, typeName, value) {
   return wallet.signTypedData(domain, { [typeName]: TYPES[typeName] }, value);
 }
 
-async function deadlineIn(seconds) {
-  return BigInt(await time.latest()) + BigInt(seconds);
-}
-
 async function fixture() {
   const [deployer, arbiter, stranger, privateA, privateB, buyer, relayer] = await ethers.getSigners();
   const adminKey = ethers.Wallet.createRandom();
   const accessKey = ethers.Wallet.createRandom();
   const staff = ethers.Wallet.createRandom();
-  const workshopOwner = ethers.Wallet.createRandom();
+  const workshopOwner = ethers.Wallet.createRandom().connect(ethers.provider);
+  await relayer.sendTransaction({ to: workshopOwner.address, value: ethers.parseEther("1") });
 
-  const Factory = await ethers.getContractFactory("ServiceRegistryFactory");
-  const factory = await Factory.deploy(deployer.address);
-  const Vehicles = await ethers.getContractFactory("VehicleRegistry");
-  const vehicles = await Vehicles.deploy("MyCarBook Vehicles", "MCBV", deployer.address, await factory.getAddress());
+  const factory = await (await ethers.getContractFactory("ServiceRegistryFactory")).deploy(deployer.address);
+  const vehicles = await (await ethers.getContractFactory("VehicleRegistry")).deploy("MyCarBook Vehicles", "MCBV", deployer.address, await factory.getAddress());
   await factory.setVehicleRegistry(await vehicles.getAddress());
   await vehicles.setArbiter(arbiter.address);
+  const until = BigInt(await time.latest()) + BigInt(YEAR);
 
   // The dealer's account: a Universal Profile with an administrator key and an access key.
-  const UP = await ethers.getContractFactory("MockUniversalProfile");
-  const dealerUp = await UP.deploy([adminKey.address, accessKey.address], [ADMIN_PERMS, ACCESS_PERMS]);
-
-  const salt1 = id("dealer");
-  const dealerAddr = await factory.predictRegistryAddress(salt1);
-  await factory.createRegistry(salt1, await dealerUp.getAddress(), ROLE.DEALER, "Rossi Auto", "RSS");
+  const dealerUp = await (await ethers.getContractFactory("MockUniversalProfile")).deploy([adminKey.address, accessKey.address], [ADMIN_PERMS, ACCESS_PERMS]);
+  const dealerAddr = await factory.predictRegistryAddress(id("dealer"));
+  await factory.createRegistry(id("dealer"), await dealerUp.getAddress(), ROLE.DEALER, "Rossi Auto", "RSS", until);
   const dealer = await ethers.getContractAt("ServiceRegistry", dealerAddr);
 
-  const salt2 = id("workshop");
-  const workshopAddr = await factory.predictRegistryAddress(salt2);
-  await factory.createRegistry(salt2, workshopOwner.address, ROLE.WORKSHOP, "Officina Bianchi", "OFB");
+  const workshopAddr = await factory.predictRegistryAddress(id("workshop"));
+  await factory.createRegistry(id("workshop"), workshopOwner.address, ROLE.WORKSHOP, "Officina Bianchi", "OFB", until);
   const workshop = await ethers.getContractAt("ServiceRegistry", workshopAddr);
 
-  // The workshop authorizes a staff phone (owner = an EOA key, signed operation sent by the relayer).
-  {
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
-    const sig = await sign(workshopOwner, workshop, "SetOperator", { operator: staff.address, enabled: true, nonce, deadline });
-    await workshop.connect(relayer).setOperatorSigned(staff.address, true, nonce, deadline, sig);
-  }
+  // The workshop authorizes a staff phone (owner = an EOA key; the relayer sends).
+  const v = await validity();
+  const sig = await sign(workshopOwner, workshop, "SetOperator", { operator: staff.address, enabled: true, ...v });
+  await workshop.connect(relayer).setOperatorSigned(staff.address, true, v, sig);
 
-  return { deployer, arbiter, stranger, privateA, privateB, buyer, relayer, adminKey, accessKey, staff, workshopOwner, factory, vehicles, dealerUp, dealer, workshop };
+  return { deployer, arbiter, stranger, privateA, privateB, buyer, relayer, adminKey, accessKey, staff, workshopOwner, factory, vehicles, dealerUp, dealer, workshop, until };
 }
 
 async function payload(over = {}) {
@@ -131,42 +97,48 @@ async function payload(over = {}) {
   };
 }
 
-async function record(registry, signerWallet, p, opts = {}) {
-  const nonce = opts.nonce ?? nextNonce();
-  const deadline = opts.deadline ?? (await deadlineIn(3600));
-  const payloadHash = await registry.hashPayload(p);
-  const sig = await sign(opts.signWith || signerWallet, registry, "RecordService", { signer: opts.claimedSigner || signerWallet.address, payloadHash, nonce, deadline });
-  return { tx: () => registry.recordService(p, opts.claimedSigner || signerWallet.address, nonce, deadline, sig), nonce, deadline, sig };
+/** A record signed by `wallet` for `signer` (default: the wallet itself), sent by `sender`. */
+async function record(registry, sender, wallet, p, opts = {}) {
+  const v = opts.validity || (await validity());
+  const signer = opts.signer || wallet.address;
+  const sig = await sign(wallet, registry, "RecordService", { signer, payloadHash: await registry.hashPayload(p), ...v });
+  return { send: () => registry.connect(sender).recordService(p, signer, v, sig), v };
 }
 
 describe("ServiceRegistryFactory", () => {
-  it("only ChainIntegrate creates registers; role and owner checked", async () => {
-    const { factory, stranger } = await loadFixture(fixture);
-    await expect(factory.connect(stranger).createRegistry(id("x"), stranger.address, ROLE.WORKSHOP, "X", "X")).to.be.revertedWith("Ownable: caller is not the owner");
-    await expect(factory.createRegistry(id("y"), ethers.ZeroAddress, ROLE.WORKSHOP, "Y", "Y")).to.be.revertedWithCustomError(factory, "InvalidOwner");
-    await expect(factory.createRegistry(id("z"), stranger.address, 0, "Z", "Z")).to.be.revertedWithCustomError(factory, "InvalidRole");
-    await expect(factory.createRegistry(id("w"), stranger.address, 99, "W", "W")).to.be.revertedWithCustomError(factory, "InvalidRole");
+  it("only ChainIntegrate creates registers; owner, role and a future end date required", async () => {
+    const { factory, stranger, until } = await loadFixture(fixture);
+    await expect(factory.connect(stranger).createRegistry(id("x"), stranger.address, ROLE.WORKSHOP, "X", "X", until)).to.be.revertedWith("Ownable: caller is not the owner");
+    await expect(factory.createRegistry(id("y"), ethers.ZeroAddress, ROLE.WORKSHOP, "Y", "Y", until)).to.be.revertedWithCustomError(factory, "InvalidOwner");
+    await expect(factory.createRegistry(id("z"), stranger.address, 0, "Z", "Z", until)).to.be.revertedWithCustomError(factory, "InvalidRole");
+    await expect(factory.createRegistry(id("w"), stranger.address, 99, "W", "W", until)).to.be.revertedWithCustomError(factory, "InvalidRole");
+    const past = BigInt(await time.latest());
+    await expect(factory.createRegistry(id("p"), stranger.address, ROLE.WORKSHOP, "P", "P", past)).to.be.revertedWithCustomError(factory, "InvalidActiveUntil");
   });
 
-  it("suspension: only ChainIntegrate, recorded with its time, reversible; unknown registers refused", async () => {
-    const { factory, workshop, stranger } = await loadFixture(fixture);
+  it("the authorization ends by itself at its date; ChainIntegrate renews or ends it, nobody else", async () => {
+    const { factory, workshop, stranger, until } = await loadFixture(fixture);
     const w = await workshop.getAddress();
-    await expect(factory.connect(stranger).setSuspended(w, true)).to.be.revertedWith("Ownable: caller is not the owner");
-    await expect(factory.setSuspended(stranger.address, true)).to.be.revertedWithCustomError(factory, "UnknownRegistry");
-    await expect(factory.setSuspended(w, true)).to.emit(factory, "RegistrySuspended");
-    expect(await factory.isActive(w)).to.equal(false);
-    expect(await factory.suspendedSince(w)).to.be.greaterThan(0n);
-    await expect(factory.setSuspended(w, true)).to.be.revertedWithCustomError(factory, "StatusUnchanged");
-    await factory.setSuspended(w, false);
     expect(await factory.isActive(w)).to.equal(true);
+    await time.increaseTo(until);
+    expect(await factory.isActive(w)).to.equal(false);
+    await expect(factory.connect(stranger).setActiveUntil(w, until + BigInt(YEAR))).to.be.revertedWith("Ownable: caller is not the owner");
+    await expect(factory.setActiveUntil(stranger.address, until)).to.be.revertedWithCustomError(factory, "UnknownRegistry");
+    await expect(factory.setActiveUntil(w, until + BigInt(YEAR))).to.emit(factory, "ActiveUntilSet");
+    expect(await factory.isActive(w)).to.equal(true);
+    await factory.setActiveUntil(w, BigInt(await time.latest())); // ended now
+    expect(await factory.isActive(w)).to.equal(false);
   });
 
-  it("vehicle registry set once; renounce disabled; registers listed", async () => {
+  it("vehicle registry set once; renounce disabled; registers listed; versions", async () => {
     const { factory, vehicles, dealer, workshop } = await loadFixture(fixture);
     await expect(factory.setVehicleRegistry(await vehicles.getAddress())).to.be.revertedWithCustomError(factory, "VehicleRegistryAlreadySet");
     await expect(factory.renounceOwnership()).to.be.revertedWithCustomError(factory, "RenounceDisabled");
     expect(await factory.registries(0, 10)).to.deep.equal([await dealer.getAddress(), await workshop.getAddress()]);
     expect(await factory.roleOf(await dealer.getAddress())).to.equal(ROLE.DEALER);
+    expect(await factory.VERSION()).to.equal(1n);
+    expect(await workshop.VERSION()).to.equal(1n);
+    expect(await vehicles.VERSION()).to.equal(1n);
   });
 
   it("a register cannot be initialized twice, nor the implementation", async () => {
@@ -178,198 +150,212 @@ describe("ServiceRegistryFactory", () => {
 });
 
 describe("ServiceRegistry — records", () => {
-  it("a staff key records a service; the record is minted to the business and stores only what the chain may know", async () => {
+  it("a staff key records a service; the record is minted to the business and holds only what the chain may know", async () => {
     const { workshop, staff, workshopOwner, relayer } = await loadFixture(fixture);
     const p = await payload();
-    const r = await record(workshop.connect(relayer), staff, p);
-    await expect(r.tx()).to.emit(workshop, "ServiceRecorded").withArgs(p.recordId, p.vehicleId, staff.address, p.serviceDate, p.kmCommitment, p.contentHash, p.corrects, ethers.hexlify(p.contentRef));
+    const r = await record(workshop, relayer, staff, p);
+    await expect(r.send()).to.emit(workshop, "ServiceRecorded").withArgs(p.recordId, p.vehicleId, staff.address, p.serviceDate, p.kmCommitment, p.contentHash, p.corrects, ethers.hexlify(p.contentRef));
     expect(await workshop.tokenOwnerOf(p.recordId)).to.equal(workshopOwner.address);
     const rec = await workshop.recordOf(p.recordId);
     expect(rec.signer).to.equal(staff.address);
     expect(rec.kmCommitment).to.equal(p.kmCommitment);
   });
 
-  it("refused: a key that is not owner or operator", async () => {
-    const { workshop, stranger } = await loadFixture(fixture);
-    const outsider = ethers.Wallet.createRandom();
-    const r = await record(workshop.connect(stranger), outsider, await payload());
-    await expect(r.tx()).to.be.revertedWithCustomError(workshop, "NotAuthorized");
-  });
-
-  it("refused: a signature by one key claimed for another (staff's address, stranger's signature)", async () => {
+  it("refused: a key that is not owner or operator; a signature by another key", async () => {
     const { workshop, staff, relayer } = await loadFixture(fixture);
-    const r = await record(workshop.connect(relayer), staff, await payload(), { signWith: ethers.Wallet.createRandom() });
-    await expect(r.tx()).to.be.revertedWithCustomError(workshop, "InvalidSignature");
+    const outsider = ethers.Wallet.createRandom();
+    await expect((await record(workshop, relayer, outsider, await payload())).send()).to.be.revertedWithCustomError(workshop, "NotAuthorized");
+    const forged = await record(workshop, relayer, ethers.Wallet.createRandom(), await payload(), { signer: staff.address });
+    await expect(forged.send()).to.be.revertedWithCustomError(workshop, "InvalidSignature");
   });
 
-  it("refused: payload changed after signing", async () => {
+  it("refused: payload changed after signing; replay", async () => {
     const { workshop, staff, relayer } = await loadFixture(fixture);
     const p = await payload();
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
-    const sig = await sign(staff, workshop, "RecordService", { signer: staff.address, payloadHash: await workshop.hashPayload(p), nonce, deadline });
+    const v = await validity();
+    const sig = await sign(staff, workshop, "RecordService", { signer: staff.address, payloadHash: await workshop.hashPayload(p), ...v });
     const tampered = { ...p, kmCommitment: commit(20000, id("salt")) };
-    await expect(workshop.connect(relayer).recordService(tampered, staff.address, nonce, deadline, sig)).to.be.revertedWithCustomError(workshop, "InvalidSignature");
+    await expect(workshop.connect(relayer).recordService(tampered, staff.address, v, sig)).to.be.revertedWithCustomError(workshop, "InvalidSignature");
+    const r = await record(workshop, relayer, staff, await payload());
+    await r.send();
+    await expect(r.send()).to.be.revertedWithCustomError(workshop, "NonceAlreadyUsed");
   });
 
-  it("refused: replay of the same signature", async () => {
+  it("validity (G-07): expired, starting more than an hour ahead, or longer than 7 days, refused", async () => {
     const { workshop, staff, relayer } = await loadFixture(fixture);
-    const r = await record(workshop.connect(relayer), staff, await payload());
-    await r.tx();
-    await expect(r.tx()).to.be.revertedWithCustomError(workshop, "NonceAlreadyUsed");
+    const now = BigInt(await time.latest());
+    const cases = [
+      [{ validFrom: now - 3600n, deadline: now - 1n }, "SignatureExpired"],
+      [{ validFrom: now + 7200n, deadline: now + 9000n }, "SignatureNotYetValid"],
+      [{ validFrom: now - 60n, deadline: now - 60n + BigInt(7 * DAY) + 1n }, "ValidityTooLong"],
+    ];
+    for (const [over, error] of cases) {
+      const r = await record(workshop, relayer, staff, await payload(), { validity: await validity(3600, over) });
+      await expect(r.send()).to.be.revertedWithCustomError(workshop, error);
+    }
   });
 
-  it("refused: expired signature, and a deadline beyond the maximum validity (G-07)", async () => {
-    const { workshop, staff, relayer } = await loadFixture(fixture);
-    const past = await record(workshop.connect(relayer), staff, await payload(), { deadline: await deadlineIn(-1) });
-    await expect(past.tx()).to.be.revertedWithCustomError(workshop, "SignatureExpired");
-    const far = await record(workshop.connect(relayer), staff, await payload(), { deadline: await deadlineIn(8 * DAY) });
-    await expect(far.tx()).to.be.revertedWithCustomError(workshop, "SignatureValidityTooLong");
-  });
-
-  it("a signer cancels an unsent signature (G-07), directly or signed", async () => {
-    const { workshop, staff, relayer, privateA } = await loadFixture(fixture);
-    const r = await record(workshop.connect(relayer), staff, await payload());
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
-    const sig = await sign(staff, workshop, "CancelNonce", { signer: staff.address, cancelled: r.nonce, nonce, deadline });
-    await expect(workshop.connect(relayer).cancelNonceSigned(r.nonce, staff.address, nonce, deadline, sig)).to.emit(workshop, "NonceCancelled");
-    await expect(r.tx()).to.be.revertedWithCustomError(workshop, "NonceAlreadyUsed");
-    // direct cancellation by an account that pays its gas
-    await workshop.connect(privateA).cancelNonce(42);
-    expect(await workshop.isNonceUsed(privateA.address, 42)).to.equal(true);
-  });
-
-  it("refused: empty vehicleId, commitment, content or reference; date far in the future", async () => {
+  it("refused: empty vehicleId, commitment, content, reference, id or date; a date far in the future", async () => {
     const { workshop, staff, relayer } = await loadFixture(fixture);
     for (const over of [{ vehicleId: ethers.ZeroHash }, { kmCommitment: ethers.ZeroHash }, { contentHash: ethers.ZeroHash }, { contentRef: "0x" }, { recordId: ethers.ZeroHash }, { serviceDate: 0n }]) {
-      const r = await record(workshop.connect(relayer), staff, await payload(over));
-      await expect(r.tx()).to.be.revertedWithCustomError(workshop, "InvalidRecord");
+      await expect((await record(workshop, relayer, staff, await payload(over))).send()).to.be.revertedWithCustomError(workshop, "InvalidRecord");
     }
-    const future = await record(workshop.connect(relayer), staff, await payload({ serviceDate: BigInt(await time.latest()) + BigInt(3 * DAY) }));
-    await expect(future.tx()).to.be.revertedWithCustomError(workshop, "ServiceDateInFuture");
+    const future = await record(workshop, relayer, staff, await payload({ serviceDate: BigInt(await time.latest()) + BigInt(3 * DAY) }));
+    await expect(future.send()).to.be.revertedWithCustomError(workshop, "ServiceDateInFuture");
   });
 
-  it("corrections must point to an existing record of this register; a record id cannot be reused", async () => {
-    const { workshop, staff, relayer } = await loadFixture(fixture);
-    const bad = await record(workshop.connect(relayer), staff, await payload({ corrects: id("nope") }));
-    await expect(bad.tx()).to.be.revertedWithCustomError(workshop, "UnknownRecord");
+  it("corrections (A06): only the owner, only of an existing record; a record id cannot be reused", async () => {
+    const { workshop, staff, workshopOwner, relayer } = await loadFixture(fixture);
     const first = await payload();
-    await (await record(workshop.connect(relayer), staff, first)).tx();
-    const fix = await record(workshop.connect(relayer), staff, await payload({ corrects: first.recordId }));
-    await expect(fix.tx()).to.emit(workshop, "ServiceRecorded");
-    const dup = await record(workshop.connect(relayer), staff, await payload({ recordId: first.recordId }));
-    await expect(dup.tx()).to.be.revertedWithCustomError(workshop, "RecordAlreadyExists");
+    await (await record(workshop, relayer, staff, first)).send();
+    await expect((await record(workshop, relayer, staff, await payload({ corrects: first.recordId }))).send()).to.be.revertedWithCustomError(workshop, "CorrectionsByOwnerOnly");
+    await expect((await record(workshop, relayer, workshopOwner, await payload({ corrects: id("nope") }))).send()).to.be.revertedWithCustomError(workshop, "UnknownRecord");
+    await expect((await record(workshop, relayer, workshopOwner, await payload({ corrects: first.recordId }))).send()).to.emit(workshop, "ServiceRecorded");
+    await expect((await record(workshop, relayer, staff, await payload({ recordId: first.recordId }))).send()).to.be.revertedWithCustomError(workshop, "RecordAlreadyExists");
+  });
+
+  it("an ended authorization (§11.4): no new record, even sent by the business itself; renewed, it records again", async () => {
+    const { factory, workshop, staff, workshopOwner, relayer, until } = await loadFixture(fixture);
+    await time.increaseTo(until);
+    await expect((await record(workshop, relayer, staff, await payload())).send()).to.be.revertedWithCustomError(workshop, "RegistryNotActive");
+    // sent by the owner's own key, paying its gas: still refused
+    await expect((await record(workshop, workshopOwner, workshopOwner, await payload())).send()).to.be.revertedWithCustomError(workshop, "RegistryNotActive");
+    await factory.setActiveUntil(await workshop.getAddress(), until + BigInt(YEAR));
+    await expect((await record(workshop, relayer, staff, await payload())).send()).to.emit(workshop, "ServiceRecorded");
   });
 
   it("records are not transferable, not even by the owner", async () => {
     const { workshop, staff, relayer, workshopOwner, stranger } = await loadFixture(fixture);
     const p = await payload();
-    await (await record(workshop.connect(relayer), staff, p)).tx();
-    const owner = workshopOwner.connect(ethers.provider);
-    await relayer.sendTransaction({ to: owner.address, value: ethers.parseEther("1") });
-    await expect(workshop.connect(owner).transfer(owner.address, stranger.address, p.recordId, true, "0x")).to.be.revertedWithCustomError(workshop, "TransfersDisabled");
+    await (await record(workshop, relayer, staff, p)).send();
+    await expect(workshop.connect(workshopOwner).transfer(workshopOwner.address, stranger.address, p.recordId, true, "0x")).to.be.revertedWithCustomError(workshop, "TransfersDisabled");
   });
 
-  it("record key handed over by an authorized key only, for an existing record", async () => {
-    const { workshop, staff, relayer } = await loadFixture(fixture);
+  it("record key handed over by an authorized key only, for an existing record, also after the authorization ended", async () => {
+    const { workshop, staff, relayer, until } = await loadFixture(fixture);
     const p = await payload();
-    await (await record(workshop.connect(relayer), staff, p)).tx();
+    await (await record(workshop, relayer, staff, p)).send();
     const wrap = ethers.toUtf8Bytes("wrapped-key");
     const share = async (wallet, recordId) => {
-      const nonce = nextNonce();
-      const deadline = await deadlineIn(3600);
-      const sig = await sign(wallet, workshop, "ShareRecordKey", { signer: wallet.address, recordId, wrapHash: ethers.keccak256(wrap), nonce, deadline });
-      return workshop.connect(relayer).shareRecordKey(recordId, wrap, wallet.address, nonce, deadline, sig);
+      const v = await validity();
+      const sig = await sign(wallet, workshop, "ShareRecordKey", { signer: wallet.address, recordId, wrapHash: ethers.keccak256(wrap), ...v });
+      return workshop.connect(relayer).shareRecordKey(recordId, wrap, wallet.address, v, sig);
     };
     await expect(share(ethers.Wallet.createRandom(), p.recordId)).to.be.revertedWithCustomError(workshop, "NotAuthorized");
     await expect(share(staff, id("unknown"))).to.be.revertedWithCustomError(workshop, "UnknownRecord");
+    await time.increaseTo(until);
     await expect(share(staff, p.recordId)).to.emit(workshop, "RecordKeyShared");
+  });
+
+  it("cancelling unsent signatures: by the signer itself, or by the owner for anyone; nobody else", async () => {
+    const { workshop, staff, workshopOwner, relayer } = await loadFixture(fixture);
+    const pending = await record(workshop, relayer, staff, await payload());
+    const cancel = async (wallet, signer, by) => {
+      const v = await validity();
+      const sig = await sign(wallet, workshop, "CancelNonces", { signer, nonces: [pending.v.nonce], ...v });
+      return workshop.connect(relayer).cancelNoncesSigned(signer, [pending.v.nonce], by, v, sig);
+    };
+    const outsider = ethers.Wallet.createRandom();
+    await expect(cancel(outsider, staff.address, outsider.address)).to.be.revertedWithCustomError(workshop, "NotAuthorized");
+    await expect(cancel(workshopOwner, staff.address, workshopOwner.address)).to.emit(workshop, "NoncesCancelled");
+    await expect(pending.send()).to.be.revertedWithCustomError(workshop, "NonceAlreadyUsed");
+    const own = await record(workshop, relayer, staff, await payload());
+    await expect(cancel(staff, staff.address, staff.address)).to.emit(workshop, "NoncesCancelled"); // the staff's earlier nonce: already used, idempotent
+    expect(await workshop.isNonceUsed(staff.address, own.v.nonce)).to.equal(false);
   });
 });
 
-describe("ServiceRegistry — owner operations (GasTrace review A01)", () => {
+describe("ServiceRegistry — the owner's operations (A01)", () => {
   it("a Universal Profile owner: an administrator key may add an operator, an access key (SIGN only) may not", async () => {
     const { dealer, adminKey, accessKey, relayer } = await loadFixture(fixture);
     const newStaff = ethers.Wallet.createRandom();
     const op = async (wallet) => {
-      const nonce = nextNonce();
-      const deadline = await deadlineIn(3600);
-      const sig = await sign(wallet, dealer, "SetOperator", { operator: newStaff.address, enabled: true, nonce, deadline });
-      return dealer.connect(relayer).setOperatorSigned(newStaff.address, true, nonce, deadline, sig);
+      const v = await validity();
+      const sig = await sign(wallet, dealer, "SetOperator", { operator: newStaff.address, enabled: true, ...v });
+      return dealer.connect(relayer).setOperatorSigned(newStaff.address, true, v, sig);
     };
     await expect(op(accessKey)).to.be.revertedWithCustomError(dealer, "NotAdministrator");
     await expect(op(ethers.Wallet.createRandom())).to.be.revertedWithCustomError(dealer, "InvalidSignature");
     await expect(op(adminKey)).to.emit(dealer, "OperatorChanged").withArgs(newStaff.address, true);
   });
 
-  it("an access key can still record services for its account (records need SIGN, not administration)", async () => {
-    const { dealer, dealerUp, accessKey, relayer } = await loadFixture(fixture);
-    const p = await payload();
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
+  it("the owner's own records need an administrator key too; an access key is refused", async () => {
+    const { dealer, dealerUp, adminKey, accessKey, relayer } = await loadFixture(fixture);
     const up = await dealerUp.getAddress();
-    const sig = await sign(accessKey, dealer, "RecordService", { signer: up, payloadHash: await dealer.hashPayload(p), nonce, deadline });
-    await expect(dealer.connect(relayer).recordService(p, up, nonce, deadline, sig)).to.emit(dealer, "ServiceRecorded");
+    await expect((await record(dealer, relayer, accessKey, await payload(), { signer: up })).send()).to.be.revertedWithCustomError(dealer, "NotAdministrator");
+    await expect((await record(dealer, relayer, adminKey, await payload(), { signer: up })).send()).to.emit(dealer, "ServiceRecorded");
+  });
+
+  it("direct owner paths are closed: every change goes through a signed operation", async () => {
+    const { workshop, workshopOwner, stranger } = await loadFixture(fixture);
+    const w = workshop.connect(workshopOwner);
+    await expect(w.setData(id("k"), "0x01")).to.be.revertedWithCustomError(workshop, "UseSignedOperation");
+    await expect(w.setDataBatch([id("k")], ["0x01"])).to.be.revertedWithCustomError(workshop, "UseSignedOperation");
+    await expect(w.setDataForTokenId(id("t"), id("k"), "0x01")).to.be.revertedWithCustomError(workshop, "UseSignedOperation");
+    await expect(w.setDataBatchForTokenIds([id("t")], [id("k")], ["0x01"])).to.be.revertedWithCustomError(workshop, "UseSignedOperation");
+    await expect(w.transferOwnership(stranger.address)).to.be.revertedWithCustomError(workshop, "UseSignedOperation");
+    await expect(w.renounceOwnership()).to.be.revertedWithCustomError(workshop, "RenounceDisabled");
   });
 
   it("setData only with an administrator signature; LSP4 name stays read-only", async () => {
     const { dealer, adminKey, accessKey, relayer } = await loadFixture(fixture);
-    const k = [id("MCBDataKeyWrap")];
-    const v = [ethers.toUtf8Bytes("wrap")];
     const go = async (wallet, keys, values) => {
-      const nonce = nextNonce();
-      const deadline = await deadlineIn(3600);
-      const sig = await sign(wallet, dealer, "SetData", { dataKeys: keys, dataValuesHash: ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(["bytes[]"], [values])), nonce, deadline });
-      return dealer.connect(relayer).setDataSigned(keys, values, nonce, deadline, sig);
+      const v = await validity();
+      const dataValuesHash = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(["bytes[]"], [values]));
+      const sig = await sign(wallet, dealer, "SetData", { dataKeys: keys, dataValuesHash, ...v });
+      return dealer.connect(relayer).setDataSigned(keys, values, v, sig);
     };
-    await expect(go(accessKey, k, v)).to.be.revertedWithCustomError(dealer, "NotAdministrator");
-    await go(adminKey, k, v);
-    expect(await dealer.getData(k[0])).to.equal(ethers.hexlify(v[0]));
+    const k = [id("MCBKeyWrap:0")];
+    const val = [ethers.toUtf8Bytes("wrap")];
+    await expect(go(accessKey, k, val)).to.be.revertedWithCustomError(dealer, "NotAdministrator");
+    await go(adminKey, k, val);
+    expect(await dealer.getData(k[0])).to.equal(ethers.hexlify(val[0]));
     const LSP4_NAME = "0xdeba1e292f8ba88238e10ab3c7f88bd4be4fac56cad5194b6ecceaf653468af1";
     await expect(go(adminKey, [LSP4_NAME], [ethers.toUtf8Bytes("Other")])).to.be.reverted;
   });
 
-  it("ownership: two steps, administrator signature, renounce disabled; records follow with syncHolders", async () => {
+  it("handover: accepted only after 3 days, cancellable meanwhile; records follow with syncHolders", async () => {
     const { workshop, workshopOwner, staff, relayer, privateA } = await loadFixture(fixture);
     const p = await payload();
-    await (await record(workshop.connect(relayer), staff, p)).tx();
+    await (await record(workshop, relayer, staff, p)).send();
     const newOwner = ethers.Wallet.createRandom();
-    let nonce = nextNonce();
-    let deadline = await deadlineIn(3600);
-    let sig = await sign(staff, workshop, "TransferOwnership", { newOwner: newOwner.address, nonce, deadline });
-    await expect(workshop.connect(relayer).transferOwnershipSigned(newOwner.address, nonce, deadline, sig)).to.be.revertedWithCustomError(workshop, "InvalidSignature");
-    sig = await sign(workshopOwner, workshop, "TransferOwnership", { newOwner: newOwner.address, nonce, deadline });
-    await workshop.connect(relayer).transferOwnershipSigned(newOwner.address, nonce, deadline, sig);
-    expect(await workshop.owner()).to.equal(workshopOwner.address);
-    await expect(workshop.connect(privateA).acceptOwnership()).to.be.revertedWithCustomError(workshop, "NotPendingOwner");
-    nonce = nextNonce();
-    deadline = await deadlineIn(3600);
-    sig = await sign(newOwner, workshop, "AcceptOwnership", { newOwner: newOwner.address, nonce, deadline });
-    await workshop.connect(relayer).acceptOwnershipSigned(nonce, deadline, sig);
+    const start = async (wallet) => {
+      const v = await validity();
+      const sig = await sign(wallet, workshop, "TransferOwnership", { newOwner: newOwner.address, ...v });
+      return workshop.connect(relayer).transferOwnershipSigned(newOwner.address, v, sig);
+    };
+    const accept = async () => {
+      const v = await validity();
+      const sig = await sign(newOwner, workshop, "AcceptOwnership", { newOwner: newOwner.address, ...v });
+      return workshop.connect(relayer).acceptOwnershipSigned(v, sig);
+    };
+    await expect(start(staff)).to.be.revertedWithCustomError(workshop, "InvalidSignature");
+    await expect(start(workshopOwner)).to.emit(workshop, "OwnershipTransferStarted");
+    await expect(accept()).to.be.revertedWithCustomError(workshop, "OwnershipTransferNotReady");
+    // cancelled by the owner
+    const v = await validity();
+    const sig = await sign(workshopOwner, workshop, "CancelOwnershipTransfer", { pendingOwner: newOwner.address, ...v });
+    await expect(workshop.connect(relayer).cancelOwnershipTransferSigned(newOwner.address, v, sig)).to.emit(workshop, "OwnershipTransferCancelled");
+    await time.increase(3 * DAY + 1);
+    await expect(accept()).to.be.revertedWithCustomError(workshop, "NoOwnershipTransfer");
+    // started again, accepted after 3 days
+    await start(workshopOwner);
+    await time.increase(3 * DAY + 1);
+    await accept();
     expect(await workshop.owner()).to.equal(newOwner.address);
     await workshop.connect(privateA).syncHolders([p.recordId]);
     expect(await workshop.tokenOwnerOf(p.recordId)).to.equal(newOwner.address);
-    const owner = newOwner.connect(ethers.provider);
-    await relayer.sendTransaction({ to: owner.address, value: ethers.parseEther("1") });
-    await expect(workshop.connect(owner).renounceOwnership()).to.be.revertedWithCustomError(workshop, "RenounceDisabled");
   });
 });
 
 describe("VehicleRegistry", () => {
-  async function issue(dealer, adminKey, dealerUp, relayer, vehicleId = id("VIN-1")) {
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
+  async function issue(dealer, wallet, signer, relayer, vehicleId = id("VIN-1")) {
+    const v = await validity();
     const recordRef = ref("vehicle-verified");
-    const up = await dealerUp.getAddress();
-    const sig = await sign(adminKey, dealer, "IssueVehicle", { signer: up, vehicleId, contentHash: id("record-v"), recordRefHash: ethers.keccak256(recordRef), nonce, deadline });
-    return dealer.connect(relayer).issueVehicle(vehicleId, id("record-v"), recordRef, up, nonce, deadline, sig);
+    const sig = await sign(wallet, dealer, "IssueVehicle", { signer, vehicleId, contentHash: id("record-v"), recordRefHash: ethers.keccak256(recordRef), ...v });
+    return dealer.connect(relayer).issueVehicle(vehicleId, id("record-v"), recordRef, signer, v, sig);
   }
-
-  async function lastVehicleToken(vehicles) {
-    const logs = await vehicles.queryFilter(vehicles.filters.VehicleMinted());
-    return logs.at(-1).args.tokenId;
-  }
+  const lastVehicleToken = async (vehicles) => (await vehicles.queryFilter(vehicles.filters.VehicleMinted())).at(-1).args.tokenId;
 
   it("open: anyone mints for themselves; two private tokens on the same vehicleId are both active", async () => {
     const { vehicles, privateA, privateB } = await loadFixture(fixture);
@@ -387,7 +373,7 @@ describe("VehicleRegistry", () => {
     await vehicles.connect(privateA).mint(id("VIN-1"), id("r"), ref("a"));
     await vehicles.connect(privateB).mint(id("VIN-1"), id("r"), ref("b"));
     const [a, b] = (await vehicles.queryFilter(vehicles.filters.VehicleMinted())).map((l) => l.args.tokenId);
-    await expect(issue(dealer, adminKey, dealerUp, relayer)).to.emit(dealer, "VehicleIssued");
+    await expect(issue(dealer, adminKey, await dealerUp.getAddress(), relayer)).to.emit(dealer, "VehicleIssued");
     const v = await lastVehicleToken(vehicles);
     expect(await vehicles.tokenOwnerOf(v)).to.equal(await dealerUp.getAddress());
     expect(await vehicles.verifiedTokenOf(id("VIN-1"))).to.equal(v);
@@ -398,39 +384,29 @@ describe("VehicleRegistry", () => {
 
   it("refused: a private mint on a vehicleId that already has a verified token", async () => {
     const { vehicles, privateA, dealer, adminKey, dealerUp, relayer } = await loadFixture(fixture);
-    await issue(dealer, adminKey, dealerUp, relayer);
+    await issue(dealer, adminKey, await dealerUp.getAddress(), relayer);
     await expect(vehicles.connect(privateA).mint(id("VIN-1"), id("r"), ref("a"))).to.be.revertedWithCustomError(vehicles, "VehicleAlreadyVerified");
   });
 
-  it("refused: issuance by anyone but an active dealer or manufacturer register", async () => {
-    const { vehicles, factory, workshop, staff, relayer, privateA, dealer, adminKey, dealerUp } = await loadFixture(fixture);
+  it("refused: issuance by anyone but an active dealer or manufacturer register, or by the dealer's access key", async () => {
+    const { vehicles, factory, workshop, staff, relayer, privateA, dealer, adminKey, accessKey, dealerUp } = await loadFixture(fixture);
+    const up = await dealerUp.getAddress();
     await expect(vehicles.connect(privateA).issueVerified(id("VIN-9"), id("r"), ref("x"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
-    // a workshop register cannot issue vehicles
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
-    const recordRef = ref("x");
-    const sig = await sign(staff, workshop, "IssueVehicle", { signer: staff.address, vehicleId: id("VIN-9"), contentHash: id("r"), recordRefHash: ethers.keccak256(recordRef), nonce, deadline });
-    await expect(workshop.connect(relayer).issueVehicle(id("VIN-9"), id("r"), recordRef, staff.address, nonce, deadline, sig)).to.be.revertedWithCustomError(vehicles, "RoleCannotIssue");
-    // a suspended dealer cannot issue
-    await factory.setSuspended(await dealer.getAddress(), true);
-    await expect(issue(dealer, adminKey, dealerUp, relayer, id("VIN-9"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
+    await expect(issue(workshop, staff, staff.address, relayer, id("VIN-9"))).to.be.revertedWithCustomError(vehicles, "RoleCannotIssue");
+    await expect(issue(dealer, accessKey, up, relayer, id("VIN-9"))).to.be.revertedWithCustomError(dealer, "NotAdministrator");
+    await factory.setActiveUntil(await dealer.getAddress(), BigInt(await time.latest()));
+    await expect(issue(dealer, adminKey, up, relayer, id("VIN-9"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
   });
 
   it("a second verified token is minted in conflict; the arbiter resolves", async () => {
-    const { vehicles, factory, dealer, adminKey, dealerUp, relayer, arbiter, stranger, deployer } = await loadFixture(fixture);
-    await issue(dealer, adminKey, dealerUp, relayer);
+    const { vehicles, factory, dealer, adminKey, dealerUp, relayer, arbiter, stranger, until } = await loadFixture(fixture);
+    await issue(dealer, adminKey, await dealerUp.getAddress(), relayer);
     const first = await lastVehicleToken(vehicles);
-    // a manufacturer's register (owner: an EOA) issues the same vehicleId
     const maker = ethers.Wallet.createRandom();
-    const salt = id("maker");
-    const makerAddr = await factory.predictRegistryAddress(salt);
-    await factory.connect(deployer).createRegistry(salt, maker.address, ROLE.MANUFACTURER, "Maker", "MKR");
+    const makerAddr = await factory.predictRegistryAddress(id("maker"));
+    await factory.createRegistry(id("maker"), maker.address, ROLE.MANUFACTURER, "Maker", "MKR", until);
     const makerReg = await ethers.getContractAt("ServiceRegistry", makerAddr);
-    const nonce = nextNonce();
-    const deadline = await deadlineIn(3600);
-    const recordRef = ref("maker");
-    const sig = await sign(maker, makerReg, "IssueVehicle", { signer: maker.address, vehicleId: id("VIN-1"), contentHash: id("m"), recordRefHash: ethers.keccak256(recordRef), nonce, deadline });
-    await makerReg.connect(relayer).issueVehicle(id("VIN-1"), id("m"), recordRef, maker.address, nonce, deadline, sig);
+    await issue(makerReg, maker, maker.address, relayer);
     const second = await lastVehicleToken(vehicles);
     expect(await vehicles.statusOf(second)).to.equal(STATUS.Conflict);
     expect(await vehicles.verifiedTokenOf(id("VIN-1"))).to.equal(first);
@@ -503,7 +479,7 @@ describe("VehicleRegistry", () => {
     await expect(vehicles.connect(privateA).offerTransfer(a, privateA.address)).to.be.revertedWithCustomError(vehicles, "InvalidRecipient");
   });
 
-  it("LSP4 token type NFT and number token IDs; registers use unique-id token IDs", async () => {
+  it("LSP4 token type NFT; vehicles numbered, records with unique-id token IDs", async () => {
     const { vehicles, workshop } = await loadFixture(fixture);
     const LSP4_TOKEN_TYPE = "0xe0261fa95db2eb3b5439bd033cda66d56b96f92f243a8228fd87550ed7bdfdb3";
     const LSP8_FORMAT = "0xf675e9361af1c1664c1868cfa3eb97672d6b1a513aa5b81dec34c9ee330e818d";

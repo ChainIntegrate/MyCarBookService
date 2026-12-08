@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-ChainIntegrate-All-Rights-Reserved
 pragma solidity 0.8.28;
 
 import {LSP8IdentifiableDigitalAsset} from "@lukso/lsp8-contracts/contracts/LSP8IdentifiableDigitalAsset.sol";
@@ -35,6 +35,8 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         uint8 issuerRole;
         uint64 mintedAt;
     }
+
+    uint256 public constant VERSION = 1;
 
     /// @notice Per-token data key of the reference to the encrypted vehicle record on IPFS.
     bytes32 public constant VEHICLE_RECORD_KEY = keccak256("MCBVehicleRecord");

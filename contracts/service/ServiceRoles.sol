@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-ChainIntegrate-All-Rights-Reserved
 pragma solidity 0.8.28;
 
 /// @title ServiceRoles

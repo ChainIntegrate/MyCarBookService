@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-ChainIntegrate-All-Rights-Reserved
 pragma solidity 0.8.28;
 
 /// @notice What `VehicleRegistry` and `ServiceRegistry` read from the factory.
@@ -26,7 +26,10 @@ interface IOwnedRegistry {
     function owner() external view returns (address);
 }
 
-/// @notice ERC725Y read access, to check a Universal Profile's LSP6 permissions.
-interface IERC725YReader {
+/// @notice What a register reads from its owner's account (a Universal Profile): LSP6 permissions and
+/// its direct owner.
+interface IOwnerAccount {
     function getData(bytes32 dataKey) external view returns (bytes memory);
+
+    function owner() external view returns (address);
 }
