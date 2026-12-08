@@ -142,7 +142,9 @@ sudo pm2 save
 
 `scripts/deploy-service.js` deploys `ServiceRegistryFactory` and `VehicleRegistry`, links them, sets the
 arbiter if given, writes `LSP4Creators[]` naming ChainIntegrate's Universal Profile on the vehicle
-registry, and hands ownership of both to that profile. Testnet first.
+registry, and hands ownership of both to that profile. As the other ChainIntegrate projects, the first
+deployment is on **LUKSO mainnet**, tried live with ChainIntegrate's demo accounts (the extension's
+catalog serves mainnet only); the negative tests run on the local Hardhat network.
 
 On the server (a clone of this repository):
 
@@ -151,26 +153,27 @@ cd /var/www/mycarbook-service && git pull --ff-only origin main && npm ci && npm
 ```
 
 A new key, used only to pay the deployment (it keeps no power afterwards): create it on the server, fund
-it with a little LYX (testnet: LUKSO's faucet), and keep it out of the shell history (a leading space
-with `HISTCONTROL=ignorespace`, or a `.env` readable only by its user):
+it with a little LYX, and keep it out of the shell history (a leading space with
+`HISTCONTROL=ignorespace`, or a `.env` readable only by its user):
 
 ```bash
 node -e 'const w=require("ethers").Wallet.createRandom();console.log(w.address);console.log(w.privateKey)'
 ```
 
 ```bash
- DEPLOYER_KEY=0x… OWNER_UP=0x… ARBITER=0x… npm run deploy:testnet
+ DEPLOYER_KEY=0x… OWNER_UP=0x4a2605796e0d91A9667d6E30365aEEC384C48c27 ARBITER=0x… CONFIRM_MAINNET=yes npm run deploy:mainnet
 ```
 
-It prints the addresses and writes `deployments/luksoTestnet.json` (commit it). On mainnet:
-`npx hardhat run --network luksoMainnet scripts/deploy-service.js` with `CONFIRM_MAINNET=yes`.
+It prints the addresses and writes `deployments/luksoMainnet.json` (commit it).
 
 Afterwards, from ChainIntegrate's Universal Profile:
 - add the vehicle registry to `LSP12IssuedAssets[]`, so that Universal Everything shows ChainIntegrate as
   a verified creator;
 - set the arbiter (`setArbiter`) if it was not given;
-- create the first business register with `createRegistry` on the factory.
+- create a business register, after its activation request: `createRegistry(salt, owner, role, name,
+  symbol, activeUntil)` on the factory (the business's account as owner, its role, the end of the paid
+  period); at each renewal `setActiveUntil(registry, newDate)`; to end it at once, a date in the past.
 
-Verification of the source on LUKSO's explorer: `npx hardhat verify --network luksoTestnet <address>
+Verification of the source on LUKSO's explorer: `npx hardhat verify --network luksoMainnet <address>
 <constructor arguments>` (the factory: the deployer's address; the vehicle registry: name, symbol,
 deployer, factory).

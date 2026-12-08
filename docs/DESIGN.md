@@ -75,9 +75,11 @@ service authorization replace it.
 - The business's **role** (workshop, body shop, tyre shop, dealer, manufacturer, fleet, inspection
   centre…) is written when the register is created and is public: it is what gives an attestation its
   weight.
-- **Suspension** (unpaid renewal, dispute): the factory records the register's status; the relayer and
-  the backend stop serving it. Its records stay, and the explorer shows "suspended since…". As in
-  GasTrace, ChainIntegrate can stop serving a register, never change what is inside it.
+- **Authorization until a date** (decision of 8 December 2026, section 11.4): the factory records, per
+  register, the date the authorization runs until; ChainIntegrate moves it at each renewal. Past it the
+  register is inactive by itself: no new record (refused by the contract), no vehicle issuance, the
+  relayer and the backend stop serving it. Its records stay, and the explorer shows "authorization ended
+  on…". As in GasTrace, ChainIntegrate can stop a register's new writes, never change what is inside it.
 - A register is an on-chain contract, not a web domain: one site and one app serve every register. A
   white-label customer may get its own sub-domain pointing to the same app with its branding.
 
@@ -274,46 +276,52 @@ Universal Profile.
 
 ### 6.2 `ServiceRegistryFactory`
 
-- Owned by ChainIntegrate's Universal Profile; `createRegistry(owner, role, name, …)` deploys an
-  EIP-1167 clone; `isRegistry(address)`, `roleOf(registry)`, `statusOf(registry)` (active, suspended
-  since) for the relayer, the backend, the app and the explorer.
+- Owned by ChainIntegrate's Universal Profile; `createRegistry(salt, owner, role, name, symbol,
+  activeUntil)` deploys an EIP-1167 clone with no data; `setActiveUntil` renews or ends it;
+  `isRegistry`, `roleOf`, `activeUntil`, `isActive` for the relayer, the backend, the app and the
+  explorer.
 - No rights inside a register.
 
 ### 6.3 `ServiceRegistry` (one per business)
 
 - LSP8 collection owned by the business's account; tokens = records, **not transferable**.
 - **Operators**: staff devices or accounts, authorized by the owner.
-- **Writes are signed operations** (EIP-712, as GasTrace): `recordService(payload, signer, nonce,
-  deadline, signature)` by the owner or an operator; anyone may submit, the signature decides. Unordered
-  nonces, a maximum validity checked by the contract, a way to cancel an unsent signature (GasTrace
-  review G-07, built in from the start).
-- Owner operations (operators, data-key wraps, metadata, ownership transfer in two steps) accepted only
-  from an **administrator** key of the owner's account, not from any SIGN key (GasTrace review A01,
-  built in).
+- **Writes are signed operations** (EIP-712, as GasTrace version 2): `recordService(payload, signer,
+  validity, signature)` by the owner or an operator; anyone may submit, the signature decides. Validity
+  `{ nonce, validFrom, deadline }` (at most 7 days), unordered nonces, `cancelNoncesSigned` (G-07).
+- **Every** owner signature, the owner's own records included, only from an **administrator** key of the
+  owner's account (EDITPERMISSIONS), not from any SIGN key; direct owner paths closed (A01). Ownership
+  handed over after a 3-day wait, cancellable.
+- An operator writes new records only; corrections are the owner's (A06).
 - Optionally `issueVehicle(…)` for dealers and manufacturers, which mints in `VehicleRegistry` with the
   register as issuer.
 - Inputs checked on-chain: dates not in the future beyond a tolerance, a non-empty commitment and
   content reference. Mileage bounds and category bits are encrypted, so they are checked by the apps and
   by the backend's schema before encryption.
 
-### 6.4 Implementation (18 November 2026; to revise as section 11.2 says)
+### 6.4 Implementation (revised 8 December 2026, section 11)
 
-First version in `contracts/service/`, tests in `test/contracts/service.test.js` (`npm test`, 30 tests,
-each requirement with a test that tries to get round it):
+In `contracts/service/` (licence: all rights reserved), tests in `test/contracts/service.test.js`
+(`npm test`, 30 tests, each requirement with a test that tries to get round it):
 
-- `ServiceRegistryFactory`: `createRegistry(salt, owner, role, name, symbol)`, `setSuspended`,
-  `isActive`, `roleOf`, `suspendedSince`, `setVehicleRegistry` (once), `renounceOwnership` disabled.
-- `ServiceRegistry` (22.9 KB of the 24 KB limit): `recordService`, `shareRecordKey` (record key wrapped
-  for the vehicle's holder), `issueVehicle` (dealers and manufacturers), `cancelNonce` /
-  `cancelNonceSigned`; owner operations signed by an **administrator** key (LSP6 ADDCONTROLLER and
-  EDITPERMISSIONS read from the owner's account), or direct; signatures valid at most 7 days; records not
+- `ServiceRegistryFactory` (`VERSION` 1): `createRegistry(salt, owner, role, name, symbol, activeUntil)`,
+  `setActiveUntil`, `isActive` (by date), `roleOf`, `activeUntil`, `setVehicleRegistry` (once),
+  `renounceOwnership` disabled.
+- `ServiceRegistry` (`VERSION` 1, 23.3 KB of the 24 KB limit), on GasTrace version 2's model:
+  `recordService` (refused once the authorization has ended), `shareRecordKey` (allowed after it),
+  `issueVehicle` (dealers and manufacturers), `cancelNoncesSigned`; owner operations
+  `setOperatorSigned`, `setDataSigned`, `transferOwnershipSigned` / `cancelOwnershipTransferSigned` /
+  `acceptOwnershipSigned` (3 days); `isAdministrator(account, key)`; validity `{ nonce, validFrom,
+  deadline }`; direct paths (`setData*`, `setDataForTokenId*`, `transferOwnership`) closed; records not
   transferable; LSP4 token type NFT, token IDs unique-id (the record id chosen by the signer).
-- `VehicleRegistry`: `mint` (open), `issueVerified` (registers only), `statusOf` computed (no loop over
-  private tokens, so many private tokens cannot block a verified issuance), `updateRecord`, `logEntry`,
-  `offerTransfer` / `acceptTransfer` / `cancelTransferOffer`, arbiter `arbitrate` and
-  `setVerifiedToken`; `setDataForTokenId` and `renounceOwnership` disabled; LSP4 token type NFT, token IDs
-  numbers.
-- Compiled with solc 0.8.28 from npm (offline, as GasTrace). Not audited yet.
+- `VehicleRegistry` (`VERSION` 1): `mint` (open), `issueVerified` (active dealer and manufacturer
+  registers only), `statusOf` computed (no loop over private tokens, so many private tokens cannot block
+  a verified issuance), `updateRecord`, `logEntry`, `offerTransfer` / `acceptTransfer` /
+  `cancelTransferOffer`, arbiter `arbitrate` and `setVerifiedToken`; `setDataForTokenId` and
+  `renounceOwnership` disabled; LSP4 token type NFT, token IDs numbers.
+- Compiled with solc 0.8.28 from npm (offline, as GasTrace). Tests use a mock account; GasTrace's
+  version 2 tests also run against LUKSO's real Universal Profile and Key Manager, to add here before
+  deployment. Not audited yet.
 
 **Deployment** (`scripts/deploy-service.js`, OPERATIONS.md §6): from the server with a new local key,
 which then hands ownership to ChainIntegrate's Universal Profile. Universal Everything shows as creator
@@ -466,18 +474,39 @@ The vehicle registry's own rules (open mint, precedence, arbiter, two-step trans
 they are calls from the owner's account, which the catalog can describe and the relay can pay for. The
 catalog may ask for an administrator computer for the weightiest ones (offering or accepting a vehicle).
 
-### 11.3 Decisions needed
+### 11.3 Decisions (8 December 2026)
 
-1. **Upload authorization for owners**: a sign-in session (one confirmation, then several uploads) or an
-   EIP-712 request per upload (the content bound to each confirmation, more windows)? Proposed: session.
-2. **First deployment**: mainnet with demo accounts, as the other projects (proposed), or testnet first?
-3. **Licence** of this repository: all rights reserved (as GasTrace, proposed for a product to sell) or
-   MIT (as up-onboarding)?
-4. **People who already have a Universal Profile** (LUKSO's extension, UP Wallet): not served by the
-   relay today. Serve them (they pay their own gas, or ChainIntegrate authorizes their account), or only
-   ChainIntegrate Accounts (proposed for now)?
-5. **The business relayer**: MyCarBook's own (proposed: separate limits, e-mails and journal) or an
-   extension of GasTrace's?
+1. **Owners' uploads**: an EIP-4361 sign-in session with a declared statement ("confirm it is you, to
+   save photos and documents on MyCarBook"), then the uploads within the session, with the server's
+   checks. The business app keeps a signature bound to each upload.
+2. **First deployment**: LUKSO mainnet, tried live with ChainIntegrate's demo accounts, as the other
+   projects; the local Hardhat suite for the negative tests.
+3. **Licence**: all rights reserved, as GasTrace (`LICENSE`, `THIRD_PARTY_NOTICES.md`).
+4. **Only ChainIntegrate Accounts** are served by the platform for now; existing Universal Profiles may
+   come later.
+5. **MyCarBook's own relayer** for the business registers, on GasTrace's model.
+6. **Activation as in GasTrace**: the business asks from the page (a ready-made e-mail), ChainIntegrate
+   checks it, takes the payment and creates the register for the business's account; the register
+   belongs to the business, which makes its data key at the first sign-in. A self-service activation
+   code may come later without changing the register.
+
+### 11.4 Renewal, and what stays (decision of 8 December 2026)
+
+- Each register has an **end date** for its authorization (`activeUntil` in the factory), set at
+  creation and moved by ChainIntegrate at each renewal (yearly). Payment stays off the chain (invoice,
+  transfer); the chain holds only the date.
+- Past the date the register is **inactive by itself**, with no manual step: the contract refuses new
+  records, even sent by the business paying its own gas; the vehicle registry refuses its vehicle
+  issuance; the relayer and the backend stop serving it. The relayer e-mails reminders before the date
+  (e.g. 30 and 7 days).
+- **What stays**: everything already recorded. The business keeps reading its data (it holds the key)
+  and can download it; record keys can still be handed to vehicles' holders; the vehicles' owners keep
+  what they received. The files stay pinned on ChainIntegrate's node **as long as the service exists**
+  (to be written in the terms of service and the privacy notice): "if the workshop closes or does not
+  renew, your car's history stays".
+- Private owners have no recurring cost: the invitation only. Their cost for ChainIntegrate is bounded
+  by the 10-vehicle limit and the daily caps; a paid plan beyond 10 vehicles can be added later without
+  changing the contracts.
 
 ## 12. Open points
 
@@ -514,3 +543,5 @@ catalog may ask for an administrator computer for the weightiest ones (offering 
 | 18 Nov 2026 | Precedence: verified tokens supersede private ones automatically; ChainIntegrate arbiter key for disputes; two verified tokens marked "in conflict" (section 4.2) |
 | 18 Nov 2026 | Claims: future records to the verified holder; past records only with a verified token, the business's confirmation or the registration document shown to ChainIntegrate (section 5.3) |
 | 8 Dec 2026 | Align with the ChainIntegrate Account (extension 0.6.1) and GasTrace version 2 (section 11) |
+| 8 Dec 2026 | Owners' uploads with a sign-in session; mainnet with demo accounts first; licence all rights reserved; ChainIntegrate Accounts only for now; MyCarBook's own relayer; activation as in GasTrace (section 11.3) |
+| 8 Dec 2026 | Business authorization until a date, renewed by ChainIntegrate; past it no new record (enforced by the contract); files kept as long as the service exists (section 11.4) |

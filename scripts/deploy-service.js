@@ -1,9 +1,9 @@
 // Deploys MyCarBook Service: ServiceRegistryFactory + VehicleRegistry (docs/DESIGN.md §6).
 //
-// Run on the server, with a NEW local key that has no permission on ChainIntegrate's Universal
+// Run on the server (LUKSO mainnet first, as the other projects), with a NEW local key that has no permission on ChainIntegrate's Universal
 // Profile (it only pays the deployment):
 //
-//   DEPLOYER_KEY=0x… OWNER_UP=0x… [ARBITER=0x…] npx hardhat run --network luksoTestnet scripts/deploy-service.js
+//   DEPLOYER_KEY=0x… OWNER_UP=0x… [ARBITER=0x…] CONFIRM_MAINNET=yes npx hardhat run --network luksoMainnet scripts/deploy-service.js
 //
 // Steps: deploy both contracts with the deployer as owner; link them; set the arbiter (if given); write
 // LSP4Creators[] / LSP4CreatorsMap on the vehicle registry naming OWNER_UP (what Universal Everything shows

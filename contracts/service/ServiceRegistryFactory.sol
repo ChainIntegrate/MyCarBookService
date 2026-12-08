@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-ChainIntegrate-All-Rights-Reserved
 pragma solidity 0.8.28;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
@@ -8,10 +8,11 @@ import {ServiceRoles} from "./ServiceRoles.sol";
 
 /// @title ServiceRegistryFactory
 /// @notice Creates one `ServiceRegistry` per business (the "MyCarBook Service authorization",
-/// docs/DESIGN.md §3) as an EIP-1167 clone of a single implementation, with the business's role.
-/// The factory's owner (ChainIntegrate) decides who gets a register and may mark a register suspended;
-/// it has no rights inside a register. Suspension does not change a register: the relayer and the
-/// backend stop serving it, the vehicle registry refuses its vehicle issuance, and readers see since when.
+/// docs/DESIGN.md §3) as an EIP-1167 clone of a single implementation, with the business's role and the
+/// date its authorization runs until. The factory's owner (ChainIntegrate) creates registers after the
+/// business's activation request and moves that date at each renewal; it has no rights inside a register.
+/// Past the date a register is inactive by itself: it records no new service, issues no vehicle, and the
+/// relayer and the backend stop serving it. What it recorded stays (docs/DESIGN.md §11.4).
 contract ServiceRegistryFactory is Ownable {
     /// @notice The register implementation every clone delegates to.
     address public immutable implementation;
@@ -23,20 +24,29 @@ contract ServiceRegistryFactory is Ownable {
     mapping(address => bool) public isRegistry;
     /// @notice The role written at creation (`ServiceRoles`).
     mapping(address => uint8) public roleOf;
-    /// @notice Time the register was suspended, or 0 when active.
-    mapping(address => uint64) public suspendedSince;
+    /// @notice Version of this factory and of its registers (the catalog, the relayer and the pages accept
+    /// only the current one).
+    uint256 public constant VERSION = 1;
+
+    /// @notice End of the register's authorization (renewed by ChainIntegrate); inactive from then on.
+    mapping(address => uint64) public activeUntil;
 
     address[] private _registries;
 
-    event RegistryCreated(address indexed registry, address indexed owner, uint8 indexed role, string name);
-    event RegistrySuspended(address indexed registry, uint64 since);
-    event RegistryReactivated(address indexed registry);
+    event RegistryCreated(
+        address indexed registry,
+        address indexed owner,
+        uint8 indexed role,
+        string name,
+        uint64 activeUntil
+    );
+    event ActiveUntilSet(address indexed registry, uint64 activeUntil);
     event VehicleRegistrySet(address indexed vehicleRegistry);
 
     error InvalidOwner();
     error InvalidRole(uint8 role);
     error UnknownRegistry(address registry);
-    error StatusUnchanged(address registry);
+    error InvalidActiveUntil(uint64 activeUntil);
     error VehicleRegistryAlreadySet();
     error InvalidVehicleRegistry();
     error RenounceDisabled();
@@ -55,42 +65,38 @@ contract ServiceRegistryFactory is Ownable {
     }
 
     /// @notice Creates a register owned by `registryOwner` (the business's account), at
-    /// `predictRegistryAddress(salt)`.
+    /// `predictRegistryAddress(salt)`, with no data (the owner makes its data key at the first sign-in),
+    /// authorized until `activeUntil_`.
     function createRegistry(
         bytes32 salt,
         address registryOwner,
         uint8 role,
         string calldata name,
-        string calldata symbol
+        string calldata symbol,
+        uint64 activeUntil_
     ) external onlyOwner returns (address registry) {
         if (registryOwner == address(0)) revert InvalidOwner();
         if (!ServiceRoles.isValid(role)) revert InvalidRole(role);
+        if (activeUntil_ <= block.timestamp) revert InvalidActiveUntil(activeUntil_);
         registry = Clones.cloneDeterministic(implementation, salt);
         ServiceRegistry(payable(registry)).initialize(name, symbol, registryOwner, role);
         isRegistry[registry] = true;
         roleOf[registry] = role;
+        activeUntil[registry] = activeUntil_;
         _registries.push(registry);
-        emit RegistryCreated(registry, registryOwner, role, name);
+        emit RegistryCreated(registry, registryOwner, role, name, activeUntil_);
     }
 
-    /// @notice Marks a register suspended (`true`) or active again (`false`).
-    function setSuspended(address registry, bool suspended) external onlyOwner {
+    /// @notice Renews (a later date) or ends (a date in the past, e.g. now) a register's authorization.
+    function setActiveUntil(address registry, uint64 activeUntil_) external onlyOwner {
         if (!isRegistry[registry]) revert UnknownRegistry(registry);
-        bool current = suspendedSince[registry] != 0;
-        if (current == suspended) revert StatusUnchanged(registry);
-        if (suspended) {
-            uint64 since = uint64(block.timestamp);
-            suspendedSince[registry] = since;
-            emit RegistrySuspended(registry, since);
-        } else {
-            suspendedSince[registry] = 0;
-            emit RegistryReactivated(registry);
-        }
+        activeUntil[registry] = activeUntil_;
+        emit ActiveUntilSet(registry, activeUntil_);
     }
 
-    /// @notice A register of this factory, not suspended.
+    /// @notice A register of this factory whose authorization has not ended.
     function isActive(address registry) external view returns (bool) {
-        return isRegistry[registry] && suspendedSince[registry] == 0;
+        return isRegistry[registry] && block.timestamp < activeUntil[registry];
     }
 
     function predictRegistryAddress(bytes32 salt) external view returns (address) {

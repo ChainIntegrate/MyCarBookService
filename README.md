@@ -150,6 +150,13 @@ taken the manual management away from ChainIntegrate's own UP. Decided **not** t
 ## Tests
 
 ```
+npm ci && npm test                    # MyCarBook Service contracts (Hardhat)
 cd backend && npm ci && npm test      # backend: signature, schema, files, rate limit, IPFS pins
 cd tests && npm ci && npm test        # frontend (jsdom) + end-to-end (Chromium, real Nginx)
 ```
+
+## Licence
+
+All rights reserved: see [LICENSE](LICENSE). Third-party components keep their own licences:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The V2 code inherited from MyCarBook is part of this
+repository under the same terms.
