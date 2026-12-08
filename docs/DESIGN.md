@@ -253,7 +253,7 @@ the privacy policy says so plainly, and a legal opinion is needed before real us
 
 On LUKSO (LSP8, LSP4, ERC-1271 for accounts), Solidity 0.8.x, not upgradeable, verified on LUKSO's
 explorer. Package versions and LSP8 constructor aligned to those already used (`MyCarBookV2.sol`,
-GasTrace). Deployed first on testnet, with a **new key** with no permission on ChainIntegrate's
+GasTrace). Where they are deployed first: section 11.2, item 14. Deployed with a **new key** with no permission on ChainIntegrate's
 Universal Profile.
 
 ### 6.1 `VehicleRegistry` (personal side, open)
@@ -296,7 +296,7 @@ Universal Profile.
   content reference. Mileage bounds and category bits are encrypted, so they are checked by the apps and
   by the backend's schema before encryption.
 
-### 6.4 Implementation (18 November 2026)
+### 6.4 Implementation (18 November 2026; to revise as section 11.2 says)
 
 First version in `contracts/service/`, tests in `test/contracts/service.test.js` (`npm test`, 30 tests,
 each requirement with a test that tries to get round it):
@@ -405,7 +405,81 @@ GasTrace-style app (option 4); buyers open share links in any browser.
 - `vehicleId` and service-key rotation: if the key must change, a mapping from old to new identifiers
   signed by ChainIntegrate keeps the histories joined.
 
-## 11. Open points
+## 11. Alignment with the ChainIntegrate Account and GasTrace version 2 (8 December 2026)
+
+Since this design was drafted, the ChainIntegrate Account and GasTrace have moved on. Read at
+up-onboarding `879b6a4` (extension 0.6.1, `docs/integration.md`, `BACKLOG.md`) and gas-cylinder-registry
+`6624410` (version 2 of the contracts in use, `DESIGN.md` §5–§11, the reviews of 13 and 20 November).
+MyCarBook Service follows them, so that a client finds the same account, the same confirmations and the
+same rules in every ChainIntegrate project.
+
+### 11.1 What the ChainIntegrate Account is now
+
+- **The one access** to ChainIntegrate's projects for people who do not use crypto: a browser extension
+  (an Android app is designed, not written yet), found by the pages through **EIP-6963** ("ChainIntegrate
+  Account", `it.chainintegrate.account`). It sets nothing on `window`: no `window.lukso`.
+- **A closed set of sites and declared operations**: the extension serves only the `*.chainintegrate.it`
+  sites of its **catalog** (`shared/catalog.js`), and only the operations each project declares there;
+  anything else is refused without a window. Every request is confirmed in the extension's own window,
+  described in plain words from the request itself.
+- **Sign-ins** are EIP-4361 messages with a statement the project declares, the page's own domain,
+  issued within 15 minutes, valid at most 7 days. **Typed data** (EIP-712) only with the declared domain
+  and types, on contracts the catalog checks (e.g. "a register made by the project's factory").
+  **Transactions** only to the declared contracts and functions, with value 0.
+- **The gas is always ChainIntegrate's**: a project's own relayer for its signed operations (GasTrace's
+  `/gcr/`), otherwise the account service, through LSP25 `executeRelayCall`, with simulation, daily caps
+  per account and overall, a gas cap. The relay serves **only the accounts the service created**.
+- **Administrator and access keys**: each computer has its own key. An access key has CALL limited by
+  LSP6 AllowedCalls to the catalog's functions, and SIGN (which LSP6 cannot limit). Owner operations of a
+  project therefore need an **administrator** key: checked by the extension (the catalog's
+  `signer: "admin"`) and by the contract (GasTrace version 2: the key recovered from the signature must
+  have EDITPERMISSIONS on the owner's account, `isAdministrator`).
+- **Wording**: nothing the client sees recalls crypto (no blockchain, token, wallet, gas, LYX, LUKSO,
+  Universal Profile…), and the tests fail if a word appears.
+- **No recovery by ChainIntegrate**: it holds no key on any account; the client's backup copy and a
+  second administrator computer protect the account.
+- **Live tests on LUKSO mainnet** with ChainIntegrate's demo accounts; no testnet deployments of the
+  projects. The catalog serves chainId 42 only.
+
+### 11.2 What changes here
+
+| # | Area | Today in this repository | Aligned |
+|---|---|---|---|
+| 1 | Finding the account | V2's page looks for `window.lukso` | The new pages find ChainIntegrate Account through EIP-6963 (as GasTrace's admin page). Other wallets: see 11.3 |
+| 2 | Declared operations | — | A **MyCarBook** entry in up-onboarding's catalog: site `mycarbook.chainintegrate.it`, sign-in statements, the registers' typed data (`needs`: a register made by the factory), the vehicle registry's calls. A pull request in up-onboarding and a new extension version; existing access keys get the new calls with the extension's "Update" |
+| 3 | Wording | V2's interface speaks of on-chain, token, Universal Profile | The new interface follows the account's rule, with the same kind of test; technical words only on ChainIntegrate's own pages (operator page, explorer) |
+| 4 | Who pays | — | Vehicle registry (calls from the owner's account): the account service's LSP25 relay. Business registers (EIP-712): a MyCarBook relayer on GasTrace's model (journal, simulation, limits per register, alerts) |
+| 5 | Upload authorization | V2's backend asks for its own `personal_sign` message, which the extension would refuse | Owners: an EIP-4361 **sign-in session** with a declared statement (as TraceabilityRegistry and Supplier Trust), then uploads within the session, with the server checks of today (account created by the service, limits, schema, file bytes). Business app (phone key, no extension): the per-upload signature bound to the content stays. To confirm (11.3) |
+| 6 | Administrator keys | `ServiceRegistry` accepts owner operations from a key with ADDCONTROLLER and EDITPERMISSIONS, and the owner's own records from any SIGN key | As GasTrace version 2: **every** owner operation, the owner's own records and cancellations included, only from a key with EDITPERMISSIONS on the account (or its direct owner): `isAdministrator`. Operators (staff phones) as today |
+| 7 | Signature validity | Deadline at most 7 days ahead | `{ nonce, validFrom, deadline }`: refused when expired, when `validFrom` is more than one hour ahead, when `deadline - validFrom` exceeds 7 days; `cancelNoncesSigned` by the signer for itself or by the owner for anyone |
+| 8 | Direct paths | `setOperator`, `transferOwnership`, `setData` callable directly by the owner | Closed (`UseSignedOperation`): every change of a register is a signed operation the relayer sends, so the administrator rule cannot be bypassed |
+| 9 | Ownership of a register | Two steps, immediate | A handover the new owner accepts only **3 days** later, cancellable meanwhile, with the relayer's e-mail alert to the register's alert addresses and to ChainIntegrate |
+| 10 | Business data key | Described in §5.1 | GasTrace's scheme as is: data key made in the owner's browser at the first sign-in, password wrap (PBKDF2-SHA256, 600,000 iterations) and 24-word recovery code, key epochs and ring for a replacement, values bound to register, entry and field; the register created **without** data. GasTrace's shared library reused where possible |
+| 11 | Versions | — | `VERSION()` on factory and register; the catalog, the relayer and the pages accept only the current factory |
+| 12 | Activation | — | GasTrace's flow: an account without a register sees "MyCarBook Service is not active yet" and sends a ready-made e-mail; ChainIntegrate creates the register from its operator page and records the handover alert addresses |
+| 13 | Phone | §8.1 | Owners: the ChainIntegrate Account Android app (up-onboarding item 16, not written yet); until then the computer. Workshop staff: a GasTrace-style app whose phone key is an operator of the register (it needs no account) |
+| 14 | Where contracts go first | Testnet first | As the other projects: mainnet, tried live with ChainIntegrate's demo accounts (the catalog serves only chainId 42, so testnet contracts could not be used through the extension). The local Hardhat suite stays the place for negative tests. To confirm (11.3) |
+| 15 | Review points to build in | — | From GasTrace's reviews: an operator writes only new records, corrections by the owner (A06); reliable handover alerts (N-03); an indexer for discovery and history reads rather than reading logs from the page (F17); the app's lock and its encrypted cache (A09, F18) |
+| 16 | Licence | No `LICENSE` file | To choose (11.3): GasTrace is "all rights reserved", up-onboarding is MIT |
+
+The vehicle registry's own rules (open mint, precedence, arbiter, two-step transfers) do not change:
+they are calls from the owner's account, which the catalog can describe and the relay can pay for. The
+catalog may ask for an administrator computer for the weightiest ones (offering or accepting a vehicle).
+
+### 11.3 Decisions needed
+
+1. **Upload authorization for owners**: a sign-in session (one confirmation, then several uploads) or an
+   EIP-712 request per upload (the content bound to each confirmation, more windows)? Proposed: session.
+2. **First deployment**: mainnet with demo accounts, as the other projects (proposed), or testnet first?
+3. **Licence** of this repository: all rights reserved (as GasTrace, proposed for a product to sell) or
+   MIT (as up-onboarding)?
+4. **People who already have a Universal Profile** (LUKSO's extension, UP Wallet): not served by the
+   relay today. Serve them (they pay their own gas, or ChainIntegrate authorizes their account), or only
+   ChainIntegrate Accounts (proposed for now)?
+5. **The business relayer**: MyCarBook's own (proposed: separate limits, e-mails and journal) or an
+   extension of GasTrace's?
+
+## 12. Open points
 
 1. ~~Categories and mileage public or encrypted~~: decided, section 4.7.
 2. ~~Handing over past records at a claim~~: decided, section 5.3.
@@ -420,7 +494,7 @@ GasTrace-style app (option 4); buyers open share links in any browser.
    depend on the answer; the first pilot does.
 9. ~~Two verified businesses on the same `vehicleId`~~: decided, section 4.2 ("in conflict").
 
-## 12. Decisions
+## 13. Decisions
 
 | Date | Decision |
 |---|---|
@@ -439,3 +513,4 @@ GasTrace-style app (option 4); buyers open share links in any browser.
 | 18 Nov 2026 | Mileage and categories encrypted; on-chain only a mileage commitment; roll-back flagged by the app (section 4.7) |
 | 18 Nov 2026 | Precedence: verified tokens supersede private ones automatically; ChainIntegrate arbiter key for disputes; two verified tokens marked "in conflict" (section 4.2) |
 | 18 Nov 2026 | Claims: future records to the verified holder; past records only with a verified token, the business's confirmation or the registration document shown to ChainIntegrate (section 5.3) |
+| 8 Dec 2026 | Align with the ChainIntegrate Account (extension 0.6.1) and GasTrace version 2 (section 11) |
