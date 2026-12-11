@@ -398,6 +398,46 @@ describe("VehicleRegistry", () => {
     await expect(issue(dealer, adminKey, up, relayer, id("VIN-9"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
   });
 
+  it("factories: ChainIntegrate adds a new version, its registers issue and the vehicles stay; one taken off issues no more", async () => {
+    const { vehicles, factory, dealer, adminKey, dealerUp, relayer, stranger, until } = await loadFixture(fixture);
+    const up = await dealerUp.getAddress();
+    await issue(dealer, adminKey, up, relayer);
+    const first = await lastVehicleToken(vehicles);
+    expect(await vehicles.isFactory(await factory.getAddress())).to.equal(true);
+
+    // Version 2 of the registers: a new factory, linked to the same vehicle registry.
+    const factory2 = await (await ethers.getContractFactory("ServiceRegistryFactory")).deploy((await ethers.getSigners())[0].address);
+    await factory2.setVehicleRegistry(await vehicles.getAddress());
+    const dealer2Addr = await factory2.predictRegistryAddress(id("dealer-v2"));
+    await factory2.createRegistry(id("dealer-v2"), up, ROLE.DEALER, "Rossi Auto", "RSS", until);
+    const dealer2 = await ethers.getContractAt("ServiceRegistry", dealer2Addr);
+    // Not on the list yet: refused.
+    await expect(issue(dealer2, adminKey, up, relayer, id("VIN-2"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
+    // Only the owner keeps the list; no key, no repeat.
+    await expect(vehicles.connect(stranger).setFactory(await factory2.getAddress(), true)).to.be.reverted;
+    await expect(vehicles.setFactory(stranger.address, true)).to.be.revertedWithCustomError(vehicles, "InvalidFactory");
+    await expect(vehicles.setFactory(await factory.getAddress(), true)).to.be.revertedWithCustomError(vehicles, "InvalidFactory");
+    await expect(vehicles.setFactory(await factory2.getAddress(), true)).to.emit(vehicles, "FactorySet");
+    await issue(dealer2, adminKey, up, relayer, id("VIN-2"));
+    const second = await lastVehicleToken(vehicles);
+    expect((await vehicles.vehicleOf(second)).issuer).to.equal(dealer2Addr);
+    expect(await vehicles.statusOf(second)).to.equal(STATUS.Active);
+
+    // The first factory taken off: its registers issue no more; what they issued stays verified.
+    await vehicles.setFactory(await factory.getAddress(), false);
+    await expect(issue(dealer, adminKey, up, relayer, id("VIN-3"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
+    expect(await vehicles.statusOf(first)).to.equal(STATUS.Active);
+    expect(await vehicles.verifiedTokenOf(id("VIN-1"))).to.equal(first);
+  });
+
+  it("refused: a contract that claims a listed factory but is not one of its registers", async () => {
+    const { vehicles, factory } = await loadFixture(fixture);
+    const fake = await (await ethers.getContractFactory("FakeRegister")).deploy(await factory.getAddress(), await vehicles.getAddress());
+    await expect(fake.issue(id("VIN-9"), id("r"), ref("x"))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
+    const holder = await (await ethers.getContractFactory("ReentrantHolder")).deploy(); // no factory()
+    await expect(holder.call(await vehicles.getAddress(), vehicles.interface.encodeFunctionData("issueVerified", [id("VIN-9"), id("r"), ref("x")]))).to.be.revertedWithCustomError(vehicles, "NotAnActiveIssuer");
+  });
+
   it("a second verified token is minted in conflict; the arbiter resolves", async () => {
     const { vehicles, factory, dealer, adminKey, dealerUp, relayer, arbiter, stranger, until } = await loadFixture(fixture);
     await issue(dealer, adminKey, await dealerUp.getAddress(), relayer);

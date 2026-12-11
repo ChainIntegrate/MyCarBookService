@@ -21,9 +21,12 @@ interface IVehicleRegistry {
     ) external returns (bytes32 tokenId);
 }
 
-/// @notice The owner of a business register (to mint a verified vehicle to it).
+/// @notice What the vehicle registry reads from a business register: its owner (who receives a verified
+/// vehicle) and the factory that created it (which says whether it is active and its role).
 interface IOwnedRegistry {
     function owner() external view returns (address);
+
+    function factory() external view returns (address);
 }
 
 /// @notice What a register reads from its owner's account (a Universal Profile): LSP6 permissions and

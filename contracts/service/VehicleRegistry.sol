@@ -21,6 +21,9 @@ import {ServiceRoles} from "./ServiceRoles.sol";
 ///   ChainIntegrate's service), the fingerprint of the encrypted vehicle record and a reference to it.
 /// - Transfers in two steps (offer, accept): no vehicle is pushed into someone's account.
 /// - The contract owner cannot change any vehicle's data (V2 audit MCB-04).
+/// - The factories whose registers may issue are a list the owner keeps: a new version of the business
+///   registers comes with a new factory, added here, and the vehicles stay where they are. A factory taken
+///   off the list issues no more; what its registers issued stays.
 contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
     enum Status {
         None,
@@ -41,7 +44,8 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
     /// @notice Per-token data key of the reference to the encrypted vehicle record on IPFS.
     bytes32 public constant VEHICLE_RECORD_KEY = keccak256("MCBVehicleRecord");
 
-    IServiceRegistryFactory public immutable factory;
+    /// @notice Factories whose active registers may issue verified vehicles.
+    mapping(address => bool) public isFactory;
     /// @notice The key that may decide disputes (token status only). Set by the owner, replaceable.
     address public arbiter;
 
@@ -82,6 +86,7 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
     event ArbiterChanged(address indexed previousArbiter, address indexed newArbiter);
     event StatusArbitrated(bytes32 indexed tokenId, Status status, bytes32 reasonRef);
     event VerifiedTokenSet(bytes32 indexed vehicleId, bytes32 indexed tokenId, bytes32 reasonRef);
+    event FactorySet(address indexed factory, bool enabled);
 
     error InvalidVehicle();
     error VehicleAlreadyVerified(bytes32 vehicleId);
@@ -98,6 +103,7 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
     error NotVerifiedToken(bytes32 tokenId);
     error OwnerCannotEditVehicles();
     error RenounceDisabled();
+    error InvalidFactory(address factory);
 
     constructor(
         string memory name_,
@@ -105,8 +111,7 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         address owner_,
         address factory_
     ) LSP8IdentifiableDigitalAsset(name_, symbol_, owner_, _LSP4_TOKEN_TYPE_NFT, _LSP8_TOKENID_FORMAT_NUMBER) {
-        if (factory_ == address(0)) revert InvalidVehicle();
-        factory = IServiceRegistryFactory(factory_);
+        _setFactory(factory_, true);
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -150,8 +155,9 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         bytes32 contentHash,
         bytes calldata recordRef
     ) external returns (bytes32 tokenId) {
-        if (!factory.isActive(msg.sender)) revert NotAnActiveIssuer(msg.sender);
-        uint8 role = factory.roleOf(msg.sender);
+        IServiceRegistryFactory registryFactory = _issuerFactory(msg.sender);
+        if (!registryFactory.isActive(msg.sender)) revert NotAnActiveIssuer(msg.sender);
+        uint8 role = registryFactory.roleOf(msg.sender);
         if (!ServiceRoles.canIssueVehicles(role)) revert RoleCannotIssue(role);
         if (vehicleId == bytes32(0) || contentHash == bytes32(0) || recordRef.length == 0) revert InvalidVehicle();
         bool conflict = verifiedTokenOf[vehicleId] != bytes32(0);
@@ -209,6 +215,11 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
     // ---------------------------------------------------------------------------------------------------
     // Arbiter (ChainIntegrate, disputes only)
     // ---------------------------------------------------------------------------------------------------
+
+    /// @notice Adds a factory (a new version of the business registers) or takes one off the list.
+    function setFactory(address factory_, bool enabled) external onlyOwner {
+        _setFactory(factory_, enabled);
+    }
 
     function setArbiter(address newArbiter) external onlyOwner {
         emit ArbiterChanged(arbiter, newArbiter);
@@ -285,6 +296,26 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         emit VehicleMinted(tokenId, vehicleId, issuer, issuerRole, conflict, contentHash, recordRef);
         // Last: the mint notifies the recipient's account (LSP1), which may call back.
         _mint(to, tokenId, true, "");
+    }
+
+    function _setFactory(address factory_, bool enabled) internal {
+        if (factory_ == address(0) || factory_.code.length == 0 || isFactory[factory_] == enabled) {
+            revert InvalidFactory(factory_);
+        }
+        isFactory[factory_] = enabled;
+        emit FactorySet(factory_, enabled);
+    }
+
+    /// @dev The listed factory that created `registry`; refused for anything else (a key, a contract
+    /// without `factory()`, a register of a factory not on the list).
+    function _issuerFactory(address registry) internal view returns (IServiceRegistryFactory) {
+        if (registry.code.length == 0) revert NotAnActiveIssuer(registry);
+        try IOwnedRegistry(registry).factory() returns (address f) {
+            if (!isFactory[f]) revert NotAnActiveIssuer(registry);
+            return IServiceRegistryFactory(f);
+        } catch {
+            revert NotAnActiveIssuer(registry);
+        }
     }
 
     function _onlyHolder(bytes32 tokenId) internal view {
