@@ -140,6 +140,20 @@ sudo pm2 save
 
 ## 6. Deploying the MyCarBook Service contracts
 
+**Done on LUKSO mainnet on 2026-12-11** (`30fca57`, PR 8), with a new key used only for the deployment
+(`0x9fB11A09f930089EfCF28dB2F7df050BB4530ec2`, emptied afterwards and removed from the server); the three
+contracts verified on the explorer; both owned by ChainIntegrate's Universal Profile
+`0x4a2605796e0d91A9667d6E30365aEEC384C48c27`; no arbiter yet. Addresses in
+`deployments/luksoMainnet.json`:
+
+| Contract | Address |
+|---|---|
+| `ServiceRegistryFactory` | `0x0680Cb113E7A11513E60fA970081bEC95D33C5E7` |
+| `ServiceRegistry` implementation | `0xFe8653a211324c12f9aD71D7d6319bAf99EeC511` |
+| `VehicleRegistry` | `0x7dEba0721335F97c25A48ad86bB4717B1E2c8Bd4` |
+
+Still to do from ChainIntegrate's profile: `LSP12IssuedAssets[]`, the arbiter, the first registers.
+
 `scripts/deploy-service.js` deploys `ServiceRegistryFactory` and `VehicleRegistry`, links them, sets the
 arbiter if given, writes `LSP4Creators[]` naming ChainIntegrate's Universal Profile on the vehicle
 registry, and hands ownership of both to that profile. As the other ChainIntegrate projects, the first
