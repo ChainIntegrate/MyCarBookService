@@ -40,3 +40,4 @@ for the files served by the site, next to them.
 | `solc` | 0.8.28 | Solidity compiler (solc-js) | MIT |
 | `jsdom`, `esbuild` | 26.x, 0.28.x | Frontend tests, vendoring | MIT |
 | Playwright / Chromium | as installed | End-to-end tests | Apache-2.0 / BSD-3-Clause |
+| LUKSO contracts' bytecode (`test/fixtures/lukso-contracts.json`, from `@lukso/lsp-smart-contracts` 0.14.0 and `@lukso/lsp23-contracts` 0.15.0, as copied from up-onboarding) | 0.14.0 | Real accounts in the contract tests; not deployed | Apache-2.0 |

@@ -319,9 +319,17 @@ In `contracts/service/` (licence: all rights reserved), tests in `test/contracts
   a verified issuance), `updateRecord`, `logEntry`, `offerTransfer` / `acceptTransfer` /
   `cancelTransferOffer`, arbiter `arbitrate` and `setVerifiedToken`; `setDataForTokenId` and
   `renounceOwnership` disabled; LSP4 token type NFT, token IDs numbers.
-- Compiled with solc 0.8.28 from npm (offline, as GasTrace). Tests use a mock account; GasTrace's
-  version 2 tests also run against LUKSO's real Universal Profile and Key Manager, to add here before
-  deployment. Not audited yet.
+- Compiled with solc 0.8.28 from npm (offline, as GasTrace). Not audited yet.
+- **Tests with real accounts** (`test/contracts/real-account.test.js`, 7 tests): LUKSO's Universal
+  Profile, Key Manager and LSP1 delegate (v0.14.0 bytecode at their official addresses, from
+  up-onboarding's fixture), accounts created as the account service creates them (an administrator key,
+  an access key limited to the vehicle registry's calls), account operations sent through the service's
+  LSP25 relay. They show: an access key's signature is valid for the account but refused for owner
+  operations and the owner's records; a vehicle issued by a dealer, sold and sold again (dealer → first
+  owner → second owner, each offered and accepted) stays the verified vehicle, and LUKSO's delegate keeps
+  each account's list of assets; a relayed signature cannot be used twice; the account itself refuses an
+  access key's call outside the declared ones (`NotAllowedCall`), even sent by the key paying its gas.
+  An acceptance through the relay, with both accounts' delegates, costs about 413,000 gas.
 
 **Deployment** (`scripts/deploy-service.js`, OPERATIONS.md §6): from the server with a new local key,
 which then hands ownership to ChainIntegrate's Universal Profile. Universal Everything shows as creator
