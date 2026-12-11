@@ -7,7 +7,8 @@
     "compile": "hardhat compile",
     "test": "hardhat test",
     "deploy:testnet": "hardhat run --network luksoTestnet scripts/deploy-service.js",
-    "deploy:mainnet": "hardhat run --network luksoMainnet scripts/deploy-service.js"
+    "deploy:mainnet": "hardhat run --network luksoMainnet scripts/deploy-service.js",
+    "build:site": "node scripts/build-site.js"
   },
   "repository": {
     "type": "git",
