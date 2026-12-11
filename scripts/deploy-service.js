@@ -73,6 +73,7 @@ async function main() {
   // Checks: the deployer has nothing left.
   if ((await vehicles.owner()) !== owner || (await factory.owner()) !== owner) throw new Error("ownership not transferred");
   if ((await factory.vehicleRegistry()) !== (await vehicles.getAddress())) throw new Error("registries not linked");
+  if (!(await vehicles.isFactory(await factory.getAddress()))) throw new Error("factory not listed on the vehicle registry");
 
   const out = {
     network: hre.network.name,

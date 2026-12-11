@@ -314,8 +314,8 @@ contract ServiceRegistry is LSP8IdentifiableDigitalAssetInitAbstract, EIP712Upgr
             contentHash: payload.contentHash,
             corrects: payload.corrects
         });
-        _mint(owner(), payload.recordId, true, "");
         _setDataForTokenId(payload.recordId, RECORD_CONTENT_KEY, payload.contentRef);
+        _mint(owner(), payload.recordId, true, "");
 
         emit ServiceRecorded(
             payload.recordId,

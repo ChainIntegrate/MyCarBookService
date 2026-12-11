@@ -174,6 +174,12 @@ Afterwards, from ChainIntegrate's Universal Profile:
   symbol, activeUntil)` on the factory (the business's account as owner, its role, the end of the paid
   period); at each renewal `setActiveUntil(registry, newDate)`; to end it at once, a date in the past.
 
+A new version of the business registers: deploy its factory, link it with `setVehicleRegistry(<vehicle
+registry>)`, hand it to ChainIntegrate's Universal Profile, and from that profile call
+`setFactory(<new factory>, true)` on the vehicle registry. The vehicles stay where they are; the old
+registers keep working until their date, and `setFactory(<old factory>, false)` stops them issuing
+vehicles.
+
 Verification of the source on LUKSO's explorer: `npx hardhat verify --network luksoMainnet <address>
 <constructor arguments>` (the factory: the deployer's address; the vehicle registry: name, symbol,
 deployer, factory).
