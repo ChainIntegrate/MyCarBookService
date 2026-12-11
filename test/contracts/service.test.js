@@ -469,6 +469,59 @@ describe("VehicleRegistry", () => {
     await expect(vehicles.connect(buyer).acceptTransfer(a)).to.be.revertedWithCustomError(vehicles, "NoPendingTransfer");
   });
 
+  it("an accepted transfer moves only that token to its recipient, even from inside its notifications", async () => {
+    const { vehicles, stranger } = await loadFixture(fixture);
+    const H = await ethers.getContractFactory("ReentrantHolder");
+    const seller = await H.deploy();
+    const buyerAccount = await H.deploy();
+    const va = await vehicles.getAddress();
+    const mintCall = (name) => vehicles.interface.encodeFunctionData("mint", [id(name), id("r"), ref(name)]);
+    await seller.call(va, mintCall("VIN-A"));
+    await seller.call(va, mintCall("VIN-C"));
+    const [a, c] = (await vehicles.queryFilter(vehicles.filters.VehicleMinted())).map((l) => l.args.tokenId);
+    await seller.call(va, vehicles.interface.encodeFunctionData("offerTransfer", [a, await buyerAccount.getAddress()]));
+    // The seller's account, notified of the sale, tries to push another vehicle to someone who never asked.
+    await seller.setHook(va, vehicles.interface.encodeFunctionData("transfer", [await seller.getAddress(), stranger.address, c, true, "0x"]));
+    // The buyer's account, notified of the purchase, tries to push the vehicle just received on.
+    await buyerAccount.setHook(va, vehicles.interface.encodeFunctionData("transfer", [await buyerAccount.getAddress(), stranger.address, a, true, "0x"]));
+    await buyerAccount.call(va, vehicles.interface.encodeFunctionData("acceptTransfer", [a]));
+    expect(await seller.hookDone()).to.equal(true);
+    expect(await seller.hookOk()).to.equal(false);
+    expect(await buyerAccount.hookDone()).to.equal(true);
+    expect(await buyerAccount.hookOk()).to.equal(false);
+    const selector = vehicles.interface.getError("TransfersOnlyByOffer").selector;
+    expect(await seller.hookResult()).to.equal(selector);
+    expect(await buyerAccount.hookResult()).to.equal(selector);
+    expect(await vehicles.tokenOwnerOf(a)).to.equal(await buyerAccount.getAddress());
+    expect(await vehicles.tokenOwnerOf(c)).to.equal(await seller.getAddress());
+  });
+
+  it("a dealer's account re-entering on the mint gets its second token in conflict, not a second verified one", async () => {
+    const { factory, vehicles, relayer, until } = await loadFixture(fixture);
+    const owner = await (await ethers.getContractFactory("ReentrantHolder")).deploy();
+    const key = ethers.Wallet.createRandom();
+    await owner.setKey(key.address);
+    const addr = await factory.predictRegistryAddress(id("dealer-reentrant"));
+    await factory.createRegistry(id("dealer-reentrant"), await owner.getAddress(), ROLE.DEALER, "Re Auto", "REA", until);
+    const dealer2 = await ethers.getContractAt("ServiceRegistry", addr);
+    const signer = await owner.getAddress();
+    const recordRef = ref("vehicle-verified");
+    const args = async () => {
+      const v = await validity();
+      const sig = await sign(key, dealer2, "IssueVehicle", { signer, vehicleId: id("VIN-9"), contentHash: id("record-v"), recordRefHash: ethers.keccak256(recordRef), ...v });
+      return [id("VIN-9"), id("record-v"), recordRef, signer, v, sig];
+    };
+    const first = await args();
+    const second = await args();
+    await owner.setHook(addr, dealer2.interface.encodeFunctionData("issueVehicle", second));
+    await dealer2.connect(relayer).issueVehicle(...first);
+    expect(await owner.hookOk()).to.equal(true);
+    const [t1, t2] = (await vehicles.queryFilter(vehicles.filters.VehicleMinted())).map((l) => l.args.tokenId);
+    expect(await vehicles.verifiedTokenOf(id("VIN-9"))).to.equal(t1);
+    expect(await vehicles.statusOf(t1)).to.equal(STATUS.Active);
+    expect(await vehicles.statusOf(t2)).to.equal(STATUS.Conflict);
+  });
+
   it("an offer can be cancelled; a cancelled offer cannot be accepted", async () => {
     const { vehicles, privateA, buyer } = await loadFixture(fixture);
     await vehicles.connect(privateA).mint(id("VIN-1"), id("r"), ref("a"));

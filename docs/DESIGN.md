@@ -302,7 +302,7 @@ Universal Profile.
 ### 6.4 Implementation (revised 8 December 2026, section 11)
 
 In `contracts/service/` (licence: all rights reserved), tests in `test/contracts/service.test.js`
-(`npm test`, 30 tests, each requirement with a test that tries to get round it):
+(`npm test`, 32 tests, each requirement with a test that tries to get round it):
 
 - `ServiceRegistryFactory` (`VERSION` 1): `createRegistry(salt, owner, role, name, symbol, activeUntil)`,
   `setActiveUntil`, `isActive` (by date), `roleOf`, `activeUntil`, `setVehicleRegistry` (once),
@@ -320,6 +320,14 @@ In `contracts/service/` (licence: all rights reserved), tests in `test/contracts
   `cancelTransferOffer`, arbiter `arbitrate` and `setVerifiedToken`; `setDataForTokenId` and
   `renounceOwnership` disabled; LSP4 token type NFT, token IDs numbers.
 - Compiled with solc 0.8.28 from npm (offline, as GasTrace). Not audited yet.
+- **Review before the first deployment (11 December 2026)**, two fixes, each with a test that failed
+  before it:
+  - `acceptTransfer` moves only the accepted token to its recipient. Before, while it ran, the LSP1
+    notifications it sends to both accounts could call `transfer` and push any other vehicle (or the one
+    just received) to someone who never accepted it.
+  - The vehicle and record contracts write their state before minting, because the mint notifies the
+    recipient's account, which may call back. Before, a dealer's account re-entering on the mint could
+    issue the same vehicle twice as verified, neither in conflict.
 - **Tests with real accounts** (`test/contracts/real-account.test.js`, 7 tests): LUKSO's Universal
   Profile, Key Manager and LSP1 delegate (v0.14.0 bytecode at their official addresses, from
   up-onboarding's fixture), accounts created as the account service creates them (an administrator key,

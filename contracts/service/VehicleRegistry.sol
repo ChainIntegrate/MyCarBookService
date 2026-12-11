@@ -54,7 +54,10 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
     mapping(bytes32 => Status) private _override;
     /// @notice The account a token is offered to (two-step transfer), or zero.
     mapping(bytes32 => address) public pendingTransferOf;
-    bool private _accepting;
+    /// @dev The one movement `acceptTransfer` is making (token and recipient), zero otherwise: the LSP1
+    /// notifications it sends cannot move any other token, nor this one elsewhere.
+    bytes32 private _acceptingToken;
+    address private _acceptingTo;
 
     event VehicleMinted(
         bytes32 indexed tokenId,
@@ -154,11 +157,6 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         bool conflict = verifiedTokenOf[vehicleId] != bytes32(0);
         address holder = IOwnedRegistry(msg.sender).owner();
         tokenId = _mintVehicle(holder, vehicleId, msg.sender, role, conflict, contentHash, recordRef);
-        if (conflict) {
-            _conflict[tokenId] = true;
-        } else {
-            verifiedTokenOf[vehicleId] = tokenId;
-        }
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -201,9 +199,11 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         if (to == address(0)) revert NoPendingTransfer(tokenId);
         if (msg.sender != to) revert NotOfferedTo(msg.sender);
         delete pendingTransferOf[tokenId];
-        _accepting = true;
+        _acceptingToken = tokenId;
+        _acceptingTo = to;
         _transfer(tokenOwnerOf(tokenId), to, tokenId, true, "");
-        _accepting = false;
+        delete _acceptingToken;
+        delete _acceptingTo;
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -274,9 +274,17 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
             issuerRole: issuerRole,
             mintedAt: uint64(block.timestamp)
         });
-        _mint(to, tokenId, true, "");
+        if (issuerRole != 0) {
+            if (conflict) {
+                _conflict[tokenId] = true;
+            } else {
+                verifiedTokenOf[vehicleId] = tokenId;
+            }
+        }
         _setDataForTokenId(tokenId, VEHICLE_RECORD_KEY, recordRef);
         emit VehicleMinted(tokenId, vehicleId, issuer, issuerRole, conflict, contentHash, recordRef);
+        // Last: the mint notifies the recipient's account (LSP1), which may call back.
+        _mint(to, tokenId, true, "");
     }
 
     function _onlyHolder(bytes32 tokenId) internal view {
@@ -288,7 +296,8 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         if (msg.sender != arbiter || msg.sender == address(0)) revert NotArbiter(msg.sender);
     }
 
-    /// @dev Only minting and `acceptTransfer` move vehicles (no direct `transfer`, no operator push).
+    /// @dev Only minting and `acceptTransfer` move vehicles (no direct `transfer`, no operator push), and
+    /// `acceptTransfer` only the accepted token to its recipient, even from inside the notifications it sends.
     function _beforeTokenTransfer(
         address from,
         address to,
@@ -296,7 +305,7 @@ contract VehicleRegistry is LSP8IdentifiableDigitalAsset {
         bool force,
         bytes memory data
     ) internal virtual override {
-        if (from != address(0) && !_accepting) revert TransfersOnlyByOffer();
+        if (from != address(0) && (tokenId != _acceptingToken || to != _acceptingTo)) revert TransfersOnlyByOffer();
         if (from != address(0)) delete pendingTransferOf[tokenId];
         super._beforeTokenTransfer(from, to, tokenId, force, data);
     }
