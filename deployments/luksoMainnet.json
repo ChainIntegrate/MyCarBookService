@@ -1,0 +1,11 @@
+{
+  "network": "luksoMainnet",
+  "chainId": 42,
+  "deployedAt": "2026-12-11T23:03:12.950Z",
+  "deployer": "0x9fB11A09f930089EfCF28dB2F7df050BB4530ec2",
+  "owner": "0x4a2605796e0d91A9667d6E30365aEEC384C48c27",
+  "arbiter": null,
+  "serviceRegistryFactory": "0x0680Cb113E7A11513E60fA970081bEC95D33C5E7",
+  "serviceRegistryImplementation": "0xFe8653a211324c12f9aD71D7d6319bAf99EeC511",
+  "vehicleRegistry": "0x7dEba0721335F97c25A48ad86bB4717B1E2c8Bd4"
+}

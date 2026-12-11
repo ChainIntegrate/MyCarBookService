@@ -325,6 +325,10 @@ In `contracts/service/` (licence: all rights reserved), tests in `test/contracts
   stays. The vehicle registry itself is not upgradeable, so that nobody, ChainIntegrate included, can
   change a vehicle's data.
 - Compiled with solc 0.8.28 from npm (offline, as GasTrace). Not audited yet.
+- **Deployed on LUKSO mainnet on 11 December 2026**, owned by ChainIntegrate's Universal Profile:
+  factory `0x0680Cb113E7A11513E60fA970081bEC95D33C5E7` (register implementation
+  `0xFe8653a211324c12f9aD71D7d6319bAf99EeC511`), vehicle registry
+  `0x7dEba0721335F97c25A48ad86bB4717B1E2c8Bd4` (docs/OPERATIONS.md §6).
 - **Review before the first deployment (11 December 2026)**, two fixes, each with a test that failed
   before it:
   - `acceptTransfer` moves only the accepted token to its recipient. Before, while it ran, the LSP1
