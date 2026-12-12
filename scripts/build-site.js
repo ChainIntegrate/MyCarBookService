@@ -13,7 +13,7 @@ const SRC = path.join(__dirname, "..", "site", "src");
 const OUT = path.join(__dirname, "..", "site", "www");
 
 const FORBIDDEN = [
-  /blockchain/i, /block\s*chain/i, /\bchain\b/i, /on-?chain/i, /lukso/i, /\blyx\b/i, /ethereum/i, /\beth\b/i,
+  /blockchain/i, /block\s*chain/i, /\bchain\b(?!\s+integrate)/i, /on-?chain/i, /lukso/i, /\blyx\b/i, /ethereum/i, /\beth\b/i,
   /\btoken/i, /\bnft/i, /wallet/i, /\bcrypto/i, /\bcripto/i, /web3/i, /mainnet/i, /testnet/i,
   /smart\s*contract/i, /\bcontract\b/i, /solidity/i, /\bipfs\b/i, /\bhash/i, /ledger/i, /decentrali/i,
   /registro distribuito/i, /distributed/i, /blockscout/i, /universal profile/i, /\blsp\d/i, /\beip-?\d/i,

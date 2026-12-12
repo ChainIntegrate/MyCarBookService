@@ -283,10 +283,10 @@ h3 { font-size: 1.12rem; font-weight: 650; letter-spacing: -0.01em; }
 
 /* Footer */
 .footer { border-top: 1px solid var(--line); padding: 36px 0 48px; background: var(--bg-alt); }
-.footer-row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
-.footer-logo { height: 40px; width: auto; border-radius: 8px; background: #f7f7f7; padding: 4px 8px; }
-.footer-text { color: var(--dim); font-size: 14px; display: grid; gap: 6px; }
-.footer-text .dim { color: var(--dimmer); }
+.footer-row { display: flex; gap: 14px 32px; align-items: center; justify-content: space-between; flex-wrap: wrap; color: var(--dim); font-size: 15px; }
+.footer-links { display: flex; gap: 28px; flex-wrap: wrap; }
+.footer a { text-decoration: underline; text-decoration-color: rgba(34, 184, 201, 0.4); text-underline-offset: 4px; }
+.footer a:hover { text-decoration-color: var(--brand); }
 
 /* Reveal on scroll (site.js adds .in). Without the script, everything is visible. */
 .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity .8s cubic-bezier(.2, .7, .2, 1), transform .8s cubic-bezier(.2, .7, .2, 1); }
