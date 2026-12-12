@@ -12,6 +12,93 @@ IPFS node and shared only with the owner's consent.
 
 **Live (V2)**: https://mycarbook.chainintegrate.it
 
+**The new version is CarTrace**, at https://cartrace.chainintegrate.it (home page online since
+12 December 2026). Its contracts are on LUKSO mainnet (`deployments/luksoMainnet.json`); the pages are
+listed below. MyCarBook V2 stays where it is.
+
+## CarTrace: the pages
+
+Everything is served from `cartrace.chainintegrate.it`, one site with one certificate and one
+Content-Security-Policy, as GasTrace (`tools/nginx/cartrace.chainintegrate.it.conf`).
+
+**Rule for every page a client sees**: no technical words. Nothing says blockchain, token, wallet,
+LUKSO and the like; the words are "sealed archive", "the car's record", "certified", "signed service"
+(the vocabulary is in `site/strings.js`). `scripts/build-site.js` refuses a page that breaks the rule.
+Only ChainIntegrate's internal pages (section E) may use technical words: they are not linked and not
+indexed.
+
+Status: **online**, **next** (the order of the work), **later**.
+
+### A. Public site (static, Italian at `/`, English at `/en/`)
+
+| Page | For | What it does | Status |
+|---|---|---|---|
+| `/` · `/en/` Home | everyone | What CarTrace is; how it works (dealer, workshop, sealed mileage, sale); the ChainIntegrate Account in three steps; private owners; businesses; privacy; the Android app in design; security; invitation and activation by e-mail | online |
+| `/guida.html` Guide | owners, businesses | Step by step with pictures: create the account, add a car, record, sell, share; for businesses: activation, first sign-in, staff phones, records, certified cars | later |
+| `/privacy.html` Privacy notice | everyone | The service's notice in plain words: what is sealed, what is encrypted, what is never published; roles (owner, businesses, ChainIntegrate); rights and the limits of erasure (`docs/DESIGN.md` §9, §5.5) | next, before real data |
+| `/termini.html` Terms of service | everyone | Free logbook for personal use, up to 10 cars, by invitation; business registers and their yearly renewal; files kept as long as the service exists; suspension | next, before real data |
+
+### B. The owners' app (`/app/`, mobile-first, with the ChainIntegrate Account)
+
+Sign-in with the account (a sign-in session, `docs/DESIGN.md` §11.3), then every operation confirmed in
+the account's own window. Private owners: free, up to 10 cars.
+
+| Page | What it does | Status |
+|---|---|---|
+| Sign-in | Finds the account; opens the session | next |
+| My cars | The cars in the account (up to 10); cars offered to me, to accept | next |
+| Add a car | The VIN becomes an anonymous code through the service; if the car already has a certified record, the app says so and explains how to receive it | next |
+| The car's record | Its story: services signed by businesses, my own entries, sealed mileage, the certified badge; records still locked ("3 services at 2 businesses") and how to unlock them (§5.3) | next |
+| New entry | Fuel, own work, mileage, a photo or a document, encrypted before it is stored | next |
+| Sell or hand over | Offer the car to an account; choose which personal entries go with it; cancel the offer | next |
+| Share the story | A share link (whole story, a period, without amounts or documents) for a buyer, an appraiser, an insurer | later |
+| Ask for validation | A dealer or an inspection centre checks the car and records a signed inspection with the mileage sealed: the owner's data, declared until then, is confirmed | later, with the Android app |
+| Delete my data | Destroys the car's key on the owner's devices and unpins the files (§5.5) | later |
+
+### C. The shared story (`/storia/`, any browser, no account)
+
+| Page | What it does | Status |
+|---|---|---|
+| Shared story | Opens a share link (the key stays in the part of the address the browser never sends); checks every entry against the sealed archive before showing it | later |
+
+### D. The business area (`/azienda/`, the business's ChainIntegrate Account)
+
+The register is created by ChainIntegrate after the activation request; the business owner signs in
+with an administrator computer of its account and makes the data key at the first sign-in.
+
+| Page | What it does | Status |
+|---|---|---|
+| Activation request | A ready-made e-mail (name, role, account), as GasTrace | next |
+| First sign-in | Data password and recovery code; the register's data key is made here, never by ChainIntegrate | next |
+| Overview | Role, authorization end date, reminders before it ends | next |
+| Staff phones | Authorize a phone (set-up QR code), name it, remove it; cancel signatures not yet sent | next |
+| Services | List and search; record a service from the browser; correct one (owner only) | next |
+| Handing over to owners | Hand a record's key to the car's holder; confirm past records for an owner's claim (§5.3) | next |
+| Certified cars | Dealers and manufacturers: issue a car's certified record and offer it to the customer | next |
+| Settings | Register handover to another account (3 days), export of the data | later |
+
+**Staff phones**: the workshop app for Android (GasTrace's model: phone key as the register's operator,
+VIN scanning, offline queue). Until it exists, staff record from the business area in a browser.
+
+### E. ChainIntegrate only (not linked, not indexed)
+
+Signed with ChainIntegrate's Universal Profile in LUKSO's own extension or UP Wallet, as GasTrace's
+operator page; the ChainIntegrate Account extension never signs ChainIntegrate's own administration.
+
+| Page | What it does | Status |
+|---|---|---|
+| `/operator.html` Operator | Registers list; create a register (account, role, name, symbol, end date); renew or end; `LSP12IssuedAssets[]` on the profile; arbiter; add a factory (new version of the registers) | next, first |
+| `/arbitro.html` Arbiter | Vehicles in conflict and contested records; decide a status, choose the certified record, with the reference of the decision | later |
+
+### F. Not pages
+
+| Path | What it is | Status |
+|---|---|---|
+| `/api/` | Backend: sign-in session, the VIN's anonymous code, uploads to ChainIntegrate's node, the 10-car limit (`docs/DESIGN.md` §7) | next |
+| `/relay/` | Relayer of the business registers: simulates, limits per register and per day, refuses ended registers | next |
+| ChainIntegrate Account app (Android) | The extension on the phone, for owners; in up-onboarding, its own track | later |
+| Extension catalog | CarTrace's entry in up-onboarding's `shared/catalog.js` (site, sign-in statement, operations in plain words) | next |
+
 ## Layout
 
 ```
@@ -21,6 +108,9 @@ IPFS node and shared only with the owner's consent.
 ├── scripts/
 │   ├── deploy.js             — v1 deployment
 │   └── deploy-v2.js          — v2 deployment
+├── site/                     — CarTrace's public site: src/ (pages), strings.js (IT/EN words),
+│                               www/ (built by scripts/build-site.js, served by nginx), og/ (sharing image)
+├── tools/nginx/              — cartrace.chainintegrate.it site file
 ├── backend/
 │   ├── server.js             — start-up; logic in lib/ (app, auth, files, schema)
 │   ├── lib/                  — pinning to ChainIntegrate's IPFS node, with an ERC-1271
