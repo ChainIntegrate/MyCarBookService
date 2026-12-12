@@ -25,7 +25,7 @@ module.exports = {
       "Ogni tagliando firmato dall'officina. Ogni passaggio di proprietà. I chilometri sigillati. Un libretto digitale che segue l'auto, da un proprietario all'altro, per sempre.",
     heroCta1: "Crea il tuo account",
     heroCta2: "Sei un'azienda?",
-    heroNote: "Il libretto è gratuito per i privati, fino a 10 auto.",
+    heroNote: "Per i privati account e libretto sono gratuiti, fino a 10 auto. Serve solo un invito.",
 
     cardKind: "La tua auto",
     cardModel: "Berlina · 2021",
@@ -68,7 +68,7 @@ module.exports = {
     acc2t: "Salva la copia di riserva",
     acc2d: "Scarichi una copia di riserva e la ricarichi per provarla. Se cambi computer, riparti da lì.",
     acc3t: "Inserisci il codice di invito",
-    acc3d: "Scegli il nome del profilo e, se vuoi, una foto. In circa un minuto l'account è pronto.",
+    acc3d: "Scegli il nome del profilo e, se vuoi, una foto. In circa un minuto l'account è pronto. Per i privati è gratuito.",
     useTitle: "Poi lo usi così",
     use1: "Entri in CarTrace con un clic: il sito trova il tuo account.",
     use2: "Ogni operazione importante te la chiede in una finestra sua, in parole semplici. Confermi tu.",
@@ -78,8 +78,8 @@ module.exports = {
 
     ownersEyebrow: "Per i privati",
     ownersTitle: "Il libretto della tua auto. <span class=\"grad\">Gratis.</span>",
-    own1t: "Fino a 10 auto",
-    own1d: "Registra le tue auto e quelle di famiglia, senza costi.",
+    own1t: "Gratis, fino a 10 auto",
+    own1d: "Account e libretto gratuiti: registra le tue auto e quelle di famiglia, senza costi.",
     own2t: "Il tuo diario",
     own2d: "Rifornimenti, lavori fatti da te, scadenze, chilometri: tutto in un posto solo.",
     own3t: "Vale di più quando vendi",
@@ -143,17 +143,13 @@ module.exports = {
     trust3d: "Lavori, chilometri, foto e fatture sono cifrati prima di essere archiviati. Senza il permesso del proprietario, restano illeggibili.",
 
     finalTitle: "La tua auto ha una storia. <span class=\"grad\">Falla contare.</span>",
-    finalLead: "CarTrace è su invito. Chiedi il tuo codice e sii tra i primi.",
+    finalLead: "CarTrace è su invito, e per i privati è gratuito. Chiedi il tuo codice e sii tra i primi.",
     finalCta1: "Richiedi un invito",
     finalCta2: "Ho già un invito",
 
+    footerBy: "a cura di",
     mailSubject: "Invito CarTrace",
     mailBizSubject: "Attivazione CarTrace per la mia azienda",
-    footer: "CarTrace è un servizio di ChainIntegrate · Servizi di integrazione dati per le aziende",
-    footerContact: "Contatti",
-    footerPrivacy: "Privacy",
-    footerAccount: "ChainIntegrate Account",
-    footerRights: "Tutti i diritti riservati.",
   },
 
   en: {
@@ -179,7 +175,7 @@ module.exports = {
       "Every service signed by the workshop. Every change of owner. The mileage sealed. A digital logbook that follows the car from one owner to the next, for good.",
     heroCta1: "Create your account",
     heroCta2: "Are you a business?",
-    heroNote: "The logbook is free for private owners, up to 10 cars.",
+    heroNote: "For private owners the account and the logbook are free, up to 10 cars. You only need an invitation.",
 
     cardKind: "Your car",
     cardModel: "Saloon · 2021",
@@ -222,7 +218,7 @@ module.exports = {
     acc2t: "Save the backup copy",
     acc2d: "You download a backup copy and load it back to try it. If you change computer, you start again from it.",
     acc3t: "Enter your invitation code",
-    acc3d: "Choose your profile's name and, if you like, a picture. In about a minute the account is ready.",
+    acc3d: "Choose your profile's name and, if you like, a picture. In about a minute the account is ready. Free for private owners.",
     useTitle: "Then you use it like this",
     use1: "You enter CarTrace in one click: the site finds your account.",
     use2: "Every important step is asked in its own window, in plain words. You confirm.",
@@ -232,8 +228,8 @@ module.exports = {
 
     ownersEyebrow: "For private owners",
     ownersTitle: "Your car's logbook. <span class=\"grad\">Free.</span>",
-    own1t: "Up to 10 cars",
-    own1d: "Your cars and your family's, at no cost.",
+    own1t: "Free, up to 10 cars",
+    own1d: "Free account and logbook: your cars and your family's, at no cost.",
     own2t: "Your diary",
     own2d: "Fuel, your own jobs, deadlines, mileage: all in one place.",
     own3t: "Worth more when you sell",
@@ -297,16 +293,12 @@ module.exports = {
     trust3d: "Work, mileage, photos and invoices are encrypted before they are stored. Without the owner's permission, they stay unreadable.",
 
     finalTitle: "Your car has a story. <span class=\"grad\">Make it count.</span>",
-    finalLead: "CarTrace is by invitation. Ask for your code and be among the first.",
+    finalLead: "CarTrace is by invitation, and free for private owners. Ask for your code and be among the first.",
     finalCta1: "Request an invite",
     finalCta2: "I have an invite",
 
+    footerBy: "by",
     mailSubject: "CarTrace invitation",
     mailBizSubject: "CarTrace activation for my business",
-    footer: "CarTrace is a ChainIntegrate service · Data integration services for companies",
-    footerContact: "Contact",
-    footerPrivacy: "Privacy",
-    footerAccount: "ChainIntegrate Account",
-    footerRights: "All rights reserved.",
   },
 };
