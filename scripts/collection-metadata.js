@@ -5,8 +5,8 @@
 //
 //   IPFS_API_URL=http://<node>:5001 [IPFS_API_AUTH="Basic …"] node scripts/collection-metadata.js
 //
-// --dry-run builds and prints the JSON without uploading. The images are tools/lsp4/ (the site's logo
-// and link-sharing image). Every file is pinned; the JSON's hash is the one the operator page checks.
+// --dry-run builds and prints the JSON without uploading. The images are tools/lsp4/ (the site's logo,
+// square, and its link-sharing image, 1.91:1). Every file is pinned; the JSON's hash is the one the operator page checks.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -15,7 +15,11 @@ const L = require("../site/ops/lsp");
 
 const GATEWAY = "https://ipfs.chainintegrate.it/ipfs/";
 const DIR = path.join(__dirname, "..", "tools", "lsp4");
-const FILES = { icon: "icon-512.png", cover: "cover-1200x630.png" };
+// LSP4 allows several sizes of the same picture, each with its width, height and hash; LUKSO's examples
+// use a 256 px icon and pictures around 1000 px. The largest comes first.
+const ICONS = ["icon-512.png", "icon-256.png"];
+const COVERS = ["cover-1200x630.png", "cover-600x315.png"];
+const MAX_BYTES = 1024 * 1024; // keep each file small: wallets and explorers load them in lists
 
 const DESCRIPTION =
   "CarTrace, by ChainIntegrate: the vehicle registry. Each token is a vehicle's logbook, with the services " +
@@ -45,13 +49,13 @@ function image(buf, cid) {
   return { ...pngSize(buf), url: `ipfs://${cid}`, verification: { method: "keccak256(bytes)", data: keccak256(buf) } };
 }
 
-function card(icon, cover) {
+function card(icons, covers) {
   return {
     LSP4Metadata: {
       description: DESCRIPTION,
       links: [{ title: "Website", url: "https://cartrace.chainintegrate.it" }],
-      icon: [icon],
-      images: [[cover]],
+      icon: icons,
+      images: [covers],
       assets: [],
       attributes: [],
     },
@@ -64,14 +68,21 @@ async function main() {
   const auth = process.env.IPFS_API_AUTH || null;
   if (!dry && !apiUrl) throw new Error("IPFS_API_URL is not set (the Kubo API of ChainIntegrate's node)");
 
-  const bufs = Object.fromEntries(Object.entries(FILES).map(([k, f]) => [k, fs.readFileSync(path.join(DIR, f))]));
-  const cids = {};
-  for (const [k, f] of Object.entries(FILES)) {
-    cids[k] = dry ? "Qm" + "x".repeat(44) : await kuboAdd(apiUrl, auth, bufs[k], f, "image/png");
-    console.log(`${f}: ${dry ? "(dry run)" : "ipfs://" + cids[k]}`);
+  const files = [...ICONS, ...COVERS].map((name) => {
+    const buf = fs.readFileSync(path.join(DIR, name));
+    const { width, height } = pngSize(buf);
+    if (buf.length > MAX_BYTES) throw new Error(`${name}: ${buf.length} bytes, over ${MAX_BYTES}`);
+    if (ICONS.includes(name) && width !== height) throw new Error(`${name}: an icon must be square`);
+    return { name, buf };
+  });
+  for (const f of files) {
+    f.cid = dry ? "Qm" + "x".repeat(44) : await kuboAdd(apiUrl, auth, f.buf, f.name, "image/png");
+    const { width, height } = pngSize(f.buf);
+    console.log(`${f.name}: ${width}x${height}, ${Math.round(f.buf.length / 1024)} KB, ${dry ? "(dry run)" : "ipfs://" + f.cid}`);
   }
+  const pick = (names) => files.filter((f) => names.includes(f.name)).map((f) => image(f.buf, f.cid));
 
-  const json = Buffer.from(JSON.stringify(card(image(bufs.icon, cids.icon), image(bufs.cover, cids.cover)), null, 2));
+  const json = Buffer.from(JSON.stringify(card(pick(ICONS), pick(COVERS)), null, 2));
   if (dry) {
     console.log(json.toString());
     return;
@@ -80,7 +91,7 @@ async function main() {
   const url = `ipfs://${cid}`;
 
   // The public gateway must serve exactly these bytes (it serves only what the node has pinned).
-  for (const [name, c, bytes] of [["icon", cids.icon, bufs.icon], ["cover", cids.cover, bufs.cover], ["card", cid, json]]) {
+  for (const [name, c, bytes] of [...files.map((f) => [f.name, f.cid, f.buf]), ["card", cid, json]]) {
     try {
       const res = await fetch(GATEWAY + c, { signal: AbortSignal.timeout(30000) });
       const got = Buffer.from(await res.arrayBuffer());

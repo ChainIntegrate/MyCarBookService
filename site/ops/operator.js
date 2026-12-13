@@ -367,15 +367,18 @@ async function readCard(url, expectedHash) {
   let meta;
   try { meta = JSON.parse(new TextDecoder().decode(bytes)).LSP4Metadata; } catch { throw new Error("not JSON"); }
   if (!meta || typeof meta !== "object") throw new Error("no LSP4Metadata");
-  const pick = (list) => (Array.isArray(list) && list[0] && typeof list[0] === "object" ? list[0] : null);
-  const imgs = [["icon", pick(meta.icon)], ["cover", pick(Array.isArray(meta.images) ? meta.images[0] : null)]];
-  const out = { url, hash, bytes, description: typeof meta.description === "string" ? meta.description : "" };
-  for (const [k, im] of imgs) {
-    if (!im) continue;
-    const data = await ipfsBytes(im.url);
-    const want = im.verification && im.verification.data;
-    if (!want || keccak256(data) !== String(want).toLowerCase()) throw new Error(`${k}: the image's hash does not match`);
-    out[k] = GATEWAY + L.ipfsCid(im.url);
+  const sizes = (list) => (Array.isArray(list) ? list.filter((im) => im && typeof im === "object") : []);
+  const groups = [["icon", sizes(meta.icon)], ["cover", sizes(Array.isArray(meta.images) ? meta.images[0] : null)]];
+  const out = { url, hash, bytes, description: typeof meta.description === "string" ? meta.description : "", sizes: [] };
+  // Every size of each picture is checked against its hash; the first (the largest) is shown.
+  for (const [k, list] of groups) {
+    for (const im of list) {
+      const data = await ipfsBytes(im.url);
+      const want = im.verification && im.verification.data;
+      if (!want || keccak256(data) !== String(want).toLowerCase()) throw new Error(`${k}: the image's hash does not match`);
+      out.sizes.push(`${k} ${Number(im.width) || "?"}×${Number(im.height) || "?"}`);
+    }
+    if (list.length) out[k] = GATEWAY + L.ipfsCid(list[0].url);
   }
   return out;
 }
@@ -407,6 +410,7 @@ function viewCard(c) {
     h("div", { class: "card-body" },
       c.cover ? h("img", { src: c.cover, alt: "", class: "card-cover" }) : null,
       h("p", {}, c.description || "—"),
+      c.sizes && c.sizes.length ? h("p", { class: "dim small" }, c.sizes.join(" · ")) : null,
       h("p", { class: "dim small mono" }, c.url)));
 }
 

@@ -95,11 +95,13 @@ async function main() {
     const fakeCid = (n) => "Qm" + String(n).repeat(44).slice(0, 44);
     const icon = fs.readFileSync(path.join(ROOT, "tools", "lsp4", "icon-512.png"));
     const cover = fs.readFileSync(path.join(ROOT, "tools", "lsp4", "cover-1200x630.png"));
-    ipfs.set(fakeCid(1), icon).set(fakeCid(2), cover);
+    const icon256 = fs.readFileSync(path.join(ROOT, "tools", "lsp4", "icon-256.png"));
+    ipfs.set(fakeCid(1), icon).set(fakeCid(2), cover).set(fakeCid(5), icon256);
     const im = (buf, cid, w, h) => ({ width: w, height: h, url: `ipfs://${cid}`, verification: { method: "keccak256(bytes)", data: ethers.keccak256(buf) } });
-    const cardJson = Buffer.from(JSON.stringify({ LSP4Metadata: { description: "CarTrace test card", links: [], icon: [im(icon, fakeCid(1), 512, 512)], images: [[im(cover, fakeCid(2), 1200, 630)]], assets: [], attributes: [] } }));
+    const cardJson = Buffer.from(JSON.stringify({ LSP4Metadata: { description: "CarTrace test card", links: [], icon: [im(icon, fakeCid(1), 512, 512), im(icon256, fakeCid(5), 256, 256)], images: [[im(cover, fakeCid(2), 1200, 630)]], assets: [], attributes: [] } }));
     ipfs.set(fakeCid(3), cardJson);
-    const badJson = Buffer.from(JSON.stringify({ LSP4Metadata: { description: "bad", icon: [{ ...im(icon, fakeCid(1), 512, 512), verification: { method: "keccak256(bytes)", data: ethers.ZeroHash } }] } }));
+    // The second size of the icon does not match its hash.
+    const badJson = Buffer.from(JSON.stringify({ LSP4Metadata: { description: "bad", icon: [im(icon, fakeCid(1), 512, 512), { ...im(icon256, fakeCid(5), 256, 256), verification: { method: "keccak256(bytes)", data: ethers.ZeroHash } }] } }));
     ipfs.set(fakeCid(4), badJson);
 
     browser = await chromium.launch();
@@ -244,6 +246,7 @@ async function main() {
     assert(cardValue === L.encodeVerifiableUri(`ipfs://${fakeCid(3)}`, cardJson), "LSP4Metadata on the vehicle registry is the card's VerifiableURI");
     assert(await page.locator("img.card-cover").first().evaluate((img) => img.complete && img.naturalWidth === 1200), "the published card shows its cover image from the gateway");
     assert(await page.getByText("CarTrace test card").isVisible(), "the published card shows its description");
+    assert(await page.getByText("icon 512×512 · icon 256×256 · cover 1200×630").first().isVisible(), "the card lists every size it checked");
     await page.screenshot({ path: path.join(SHOTS, "operator-it.png"), fullPage: true });
 
     // English, and a phone.
