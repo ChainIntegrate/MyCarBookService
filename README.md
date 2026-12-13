@@ -87,7 +87,7 @@ operator page; the ChainIntegrate Account extension never signs ChainIntegrate's
 
 | Page | What it does | Status |
 |---|---|---|
-| `/operator.html` Operator | Registers list; create a register (account, role, name, symbol, end date); renew or end; `LSP12IssuedAssets[]` on the profile; arbiter; add a factory (new version of the registers) | next, first |
+| `/operator.html` Operator | Registers list; create a register (account, role, name, symbol, end date); renew or end; `LSP12IssuedAssets[]` on the profile; arbiter; add a factory (new version of the registers) | done: `site/ops/`, bundled by `npm run build:site`; browser test `npm run test:site` |
 | `/arbitro.html` Arbiter | Vehicles in conflict and contested records; decide a status, choose the certified record, with the reference of the decision | later |
 
 ### F. Not pages

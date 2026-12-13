@@ -154,3 +154,6 @@ backend/data/
 
 # Hardhat local deployments
 deployments/hardhat.json
+
+# Screenshots of the site tests
+test-site/out/
