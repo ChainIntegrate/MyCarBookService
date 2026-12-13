@@ -104,6 +104,12 @@ async function main() {
       const provider = { request: ({ method, params }) => window.__walletRpc(method, params) };
       const announce = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info: { uuid: "test", name: "Test UP", icon: "", rdns: "io.test.up" }, provider }) }));
       window.addEventListener("eip6963:requestProvider", announce);
+      // Another wallet that announces itself, and the UP extension seen only as window.lukso: the page must
+      // offer the choice, with window.lukso among the wallets.
+      const other = { request: async () => { throw Object.assign(new Error("rejected"), { code: 4001 }); } };
+      window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "other", name: "Other wallet", rdns: "io.other" }, provider: other } })));
+      window.lukso = { request: ({ method, params }) => window.__walletRpc(method, params) };
+      window.ethereum = provider; // the same provider as the announced one: listed once
       // The ChainIntegrate Account announces itself too: the page must leave it out.
       window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "ci", name: "ChainIntegrate Account", rdns: "it.chainintegrate.account" }, provider } })));
     });
@@ -114,6 +120,11 @@ async function main() {
     account = await deployer.getAddress();
     await page.goto(url);
     await page.getByRole("button", { name: /Collega/ }).click();
+    await page.getByRole("heading", { name: "Scegli il wallet" }).waitFor();
+    const names = await page.locator("section.panel button").allInnerTexts();
+    assert(names.length === 3 && names.includes("Universal Profile (window.lukso)") && !names.some((n) => /ChainIntegrate/.test(n)),
+      "the choice lists the announced wallets and window.lukso, once each, without the ChainIntegrate Account: " + names.join(", "));
+    await page.getByRole("button", { name: "Test UP" }).click();
     await page.getByText("Accesso riservato").waitFor();
     assert(true, "an account other than the owner is refused");
 
@@ -121,6 +132,7 @@ async function main() {
     account = upAddr;
     await page.goto(url);
     await page.getByRole("button", { name: /Collega/ }).click();
+    await page.getByRole("button", { name: "Universal Profile (window.lukso)" }).click();
     await page.getByText("Nessun registro.").waitFor();
     assert(true, "the owner connects (the ChainIntegrate Account is skipped) and sees no registers");
     await page.screenshot({ path: path.join(SHOTS, "operator-empty.png"), fullPage: true });

@@ -249,8 +249,11 @@ function discover() {
     setTimeout(() => {
       window.removeEventListener("eip6963:announceProvider", on);
       const list = [...found.values()];
-      if (!list.length && window.lukso) list.push({ info: { name: "Universal Profile", rdns: "window.lukso", uuid: "lukso" }, provider: window.lukso });
-      if (!list.length && window.ethereum) list.push({ info: { name: "Wallet", rdns: "window.ethereum", uuid: "ethereum" }, provider: window.ethereum });
+      // Wallets that only inject a global (the Universal Profile extension as window.lukso, older wallets as
+      // window.ethereum) are listed too, unless the same provider has already announced itself.
+      const known = (p) => list.some((w) => w.provider === p);
+      if (window.lukso && !known(window.lukso)) list.push({ info: { name: "Universal Profile (window.lukso)", rdns: "window.lukso", uuid: "lukso" }, provider: window.lukso });
+      if (window.ethereum && !known(window.ethereum)) list.push({ info: { name: "Browser wallet (window.ethereum)", rdns: "window.ethereum", uuid: "ethereum" }, provider: window.ethereum });
       resolve(list);
     }, 800);
   });
