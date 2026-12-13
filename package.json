@@ -8,7 +8,8 @@
     "test": "hardhat test",
     "deploy:testnet": "hardhat run --network luksoTestnet scripts/deploy-service.js",
     "deploy:mainnet": "hardhat run --network luksoMainnet scripts/deploy-service.js",
-    "build:site": "node scripts/build-site.js"
+    "build:site": "node scripts/build-site.js",
+    "test:site": "hardhat compile && node test-site/operator.e2e.js"
   },
   "repository": {
     "type": "git",
@@ -27,6 +28,8 @@
     "@openzeppelin/contracts": "^4.9.6",
     "@openzeppelin/contracts-upgradeable": "^4.9.6",
     "dotenv": "^17.4.2",
+    "esbuild": "^0.24.2",
+    "ethers": "^6.17.0",
     "hardhat": "^2.29.0",
     "solc": "^0.8.28"
   },

@@ -2,6 +2,7 @@
   "network": "luksoMainnet",
   "chainId": 42,
   "deployedAt": "2026-12-11T23:03:12.950Z",
+  "deployBlock": 8964892,
   "deployer": "0x9fB11A09f930089EfCF28dB2F7df050BB4530ec2",
   "owner": "0x4a2605796e0d91A9667d6E30365aEEC384C48c27",
   "arbiter": null,

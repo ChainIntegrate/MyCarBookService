@@ -8,6 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const strings = require("../site/strings.js");
+const { buildOperator, configFromDeployment } = require("./lib-build-operator");
 
 const SRC = path.join(__dirname, "..", "site", "src");
 const OUT = path.join(__dirname, "..", "site", "www");
@@ -37,6 +38,9 @@ function check(file, text) {
   }
 }
 
+// ChainIntegrate's own pages (not linked, not indexed): they may name the technology.
+const INTERNAL = new Set(["operator.html", "assets/operator.js", "assets/ops.css"]);
+
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
@@ -44,6 +48,7 @@ function walk(dir) {
   });
 }
 
+(async () => {
 for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".html"))) {
   const template = fs.readFileSync(path.join(SRC, name), "utf8");
   for (const words of Object.values(strings)) {
@@ -53,8 +58,19 @@ for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".html"))) {
   }
 }
 
+const rpcOrigin = await buildOperator({
+  config: configFromDeployment(path.join(__dirname, "..", "deployments", "luksoMainnet.json")),
+  outDir: OUT,
+});
+
 for (const file of walk(OUT)) {
+  const rel = path.relative(OUT, file).split(path.sep).join("/");
+  if (INTERNAL.has(rel)) continue;
   if (/\.(html|js|css|svg|txt|json)$/.test(file)) check(file, fs.readFileSync(file, "utf8"));
-  check(file, path.relative(OUT, file));
+  check(file, rel);
 }
-console.log(`site/www built: ${Object.keys(strings).join(", ")}; no forbidden words`);
+console.log(`site/www built: ${Object.keys(strings).join(", ")}; no forbidden words; operator page (RPC ${rpcOrigin})`);
+})().catch((e) => {
+  console.error(e.message || e);
+  process.exit(1);
+});
