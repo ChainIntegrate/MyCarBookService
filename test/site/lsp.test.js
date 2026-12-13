@@ -33,4 +33,17 @@ describe("operator page helpers (site/ops/lsp.js)", () => {
     expect(L.dateInput(L.plusOneYear(s))).to.equal("2028-12-13");
     expect(L.endOfDay("13/12/2027")).to.equal(null);
   });
+
+  it("encodes and decodes the collection card's VerifiableURI", () => {
+    const bytes = Buffer.from('{"LSP4Metadata":{}}');
+    const v = L.encodeVerifiableUri("ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG", bytes);
+    expect(v.slice(0, 18)).to.equal("0x00006f357c6a0020");
+    const d = L.decodeVerifiableUri(v);
+    expect(d.url).to.equal("ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG");
+    expect(d.hash).to.equal(require("ethers").keccak256(bytes));
+    expect(L.decodeVerifiableUri("0x1234")).to.equal(null);
+    expect(L.ipfsCid("ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG")).to.equal("QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG");
+    expect(L.ipfsCid("https://x/ipfs/Qm…")).to.equal(null);
+    expect(L.ipfsCid('ipfs://Qm" onerror="x')).to.equal(null);
+  });
 });

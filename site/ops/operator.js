@@ -10,12 +10,13 @@
 // Nothing here is secret: the page reads public data and asks the wallet to sign; the contracts refuse
 // anyone but their owner.
 
-const { JsonRpcProvider, Contract, Interface, getAddress, isAddress, hexlify, randomBytes, toUtf8String, id } = require("ethers");
+const { JsonRpcProvider, Contract, Interface, getAddress, isAddress, hexlify, keccak256, randomBytes, toUtf8String, id } = require("ethers");
 const L = require("./lsp");
 const CONFIG = require("./config.json");
 
 const EXPLORER = Number(CONFIG.chainId) === 42 ? "https://explorer.execution.mainnet.lukso.network" : null;
 const NOT_FOR_ADMIN = ["it.chainintegrate.account"];
+const GATEWAY = (CONFIG.ipfsGateway || "https://ipfs.chainintegrate.it").replace(/\/$/, "") + "/ipfs/";
 
 const FACTORY_ABI = [
   "function owner() view returns (address)",
@@ -36,6 +37,8 @@ const VEHICLES_ABI = [
   "function arbiter() view returns (address)",
   "function totalSupply() view returns (uint256)",
   "function isFactory(address) view returns (bool)",
+  "function getData(bytes32) view returns (bytes)",
+  "function setData(bytes32, bytes)",
   "function setArbiter(address)",
   "function setFactory(address, bool)",
   "event FactorySet(address indexed factory, bool enabled)",
@@ -112,6 +115,16 @@ const T = {
     lsp12Add: "Aggiungi agli asset emessi",
     lsp12Done: "Aggiunto agli asset emessi.",
     lsp12NotUp: "L'account collegato non è una Universal Profile: LSP12 non si applica.",
+    card: "Scheda della collezione (LSP4Metadata)",
+    cardNone: "Nessuna scheda: la collezione non ha ancora immagine e descrizione.",
+    cardBroken: (m) => `La scheda attuale non si legge: ${m}`,
+    cardInput: "Nuova scheda: ipfs://… (dal comando sul server)",
+    cardCheck: "Verifica",
+    cardPreview: "Anteprima della nuova scheda: file e immagini verificati sul nodo IPFS.",
+    cardPublish: "Pubblica sul registro veicoli",
+    cardSame: "È già la scheda pubblicata.",
+    cardBad: (m) => `Scheda non valida: ${m}`,
+    cardDone: "Scheda pubblicata.",
     confirmWallet: "Conferma nel wallet…",
     waiting: "In attesa della conferma della rete…",
     done: "Fatto.",
@@ -185,6 +198,16 @@ const T = {
     lsp12Add: "Add to the issued assets",
     lsp12Done: "Added to the issued assets.",
     lsp12NotUp: "The connected account is not a Universal Profile: LSP12 does not apply.",
+    card: "Collection card (LSP4Metadata)",
+    cardNone: "No card: the collection has no image or description yet.",
+    cardBroken: (m) => `The current card cannot be read: ${m}`,
+    cardInput: "New card: ipfs://… (from the command on the server)",
+    cardCheck: "Check",
+    cardPreview: "Preview of the new card: file and images checked on the IPFS node.",
+    cardPublish: "Publish on the vehicle registry",
+    cardSame: "It is already the published card.",
+    cardBad: (m) => `Invalid card: ${m}`,
+    cardDone: "Card published.",
     confirmWallet: "Confirm in the wallet…",
     waiting: "Waiting for the network to confirm…",
     done: "Done.",
@@ -207,6 +230,8 @@ const st = {
   renewDate: {},
   arbiterInput: "",
   factoryInput: "",
+  cardInput: "",
+  cardNew: null, // { url, value, card } after "Check"
   result: null,
   msg: null,
   busy: null,
@@ -302,7 +327,13 @@ async function load() {
     const [name, owner, supply, role, until] = await Promise.all([r.getData(id("LSP4TokenName")), r.owner(), r.totalSupply(), f.roleOf(a), f.activeUntil(a)]);
     return { address: a, name: decodeName(name), owner, records: Number(supply), role: Number(role), until: Number(until) };
   }));
-  const [vehiclesOwner, arbiter, vehicleCount] = await Promise.all([v.owner(), v.arbiter(), v.totalSupply()]);
+  const [vehiclesOwner, arbiter, vehicleCount, cardValue] = await Promise.all([v.owner(), v.arbiter(), v.totalSupply(), v.getData(L.LSP4_METADATA_KEY)]);
+  let card = null;
+  if (cardValue && cardValue !== "0x") {
+    const ref = L.decodeVerifiableUri(cardValue);
+    card = ref ? await readCard(ref.url, ref.hash).catch((e) => ({ error: e.message })) : { error: "VerifiableURI?" };
+    card.value = cardValue;
+  }
 
   // Factories: every FactorySet event since the deployment, then the current state of each.
   const logs = await v.queryFilter(v.filters.FactorySet(), Number(CONFIG.deployBlock || 0));
@@ -312,8 +343,71 @@ async function load() {
   let lsp12Listed = null;
   if (st.isProfile) lsp12Listed = (await new Contract(st.account, UP_ABI, st.provider).getData(L.lsp12MapKey(CONFIG.vehicleRegistry))) !== "0x";
 
-  st.data = { registers, vehiclesOwner: getAddress(vehiclesOwner), arbiter, vehicleCount: Number(vehicleCount), factories, lsp12Listed };
+  st.data = { registers, vehiclesOwner: getAddress(vehiclesOwner), arbiter, vehicleCount: Number(vehicleCount), factories, lsp12Listed, card };
   render();
+}
+
+// ------------------------------------------------------------------------------------------------
+// Collection card (LSP4Metadata on ChainIntegrate's IPFS node)
+// ------------------------------------------------------------------------------------------------
+
+async function ipfsBytes(url) {
+  const cid = L.ipfsCid(url);
+  if (!cid) throw new Error(`not an ipfs:// address: ${String(url).slice(0, 80)}`);
+  const res = await fetch(GATEWAY + cid, { signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`IPFS ${res.status} (${cid.slice(0, 12)}…)`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Reads and checks a card: the JSON (against `expectedHash` when given) and each image against its hash. */
+async function readCard(url, expectedHash) {
+  const bytes = await ipfsBytes(url);
+  const hash = keccak256(bytes);
+  if (expectedHash && hash !== expectedHash.toLowerCase()) throw new Error("the file's hash does not match");
+  let meta;
+  try { meta = JSON.parse(new TextDecoder().decode(bytes)).LSP4Metadata; } catch { throw new Error("not JSON"); }
+  if (!meta || typeof meta !== "object") throw new Error("no LSP4Metadata");
+  const pick = (list) => (Array.isArray(list) && list[0] && typeof list[0] === "object" ? list[0] : null);
+  const imgs = [["icon", pick(meta.icon)], ["cover", pick(Array.isArray(meta.images) ? meta.images[0] : null)]];
+  const out = { url, hash, bytes, description: typeof meta.description === "string" ? meta.description : "" };
+  for (const [k, im] of imgs) {
+    if (!im) continue;
+    const data = await ipfsBytes(im.url);
+    const want = im.verification && im.verification.data;
+    if (!want || keccak256(data) !== String(want).toLowerCase()) throw new Error(`${k}: the image's hash does not match`);
+    out[k] = GATEWAY + L.ipfsCid(im.url);
+  }
+  return out;
+}
+
+async function checkCard() {
+  const url = st.cardInput.trim();
+  st.cardNew = null;
+  st.msg = null;
+  try {
+    const card = await readCard(url);
+    st.cardNew = { url, card, value: L.encodeVerifiableUri(url, card.bytes) };
+    render();
+  } catch (e) {
+    say(t().cardBad(e.message));
+  }
+}
+
+function publishCard() {
+  const n = st.cardNew;
+  if (!n) return;
+  if (st.data.card && st.data.card.value && st.data.card.value.toLowerCase() === n.value.toLowerCase()) return say(t().cardSame, "ok");
+  const data = new Interface(VEHICLES_ABI).encodeFunctionData("setData", [L.LSP4_METADATA_KEY, n.value]);
+  return act(async () => { await send(CONFIG.vehicleRegistry, data); st.cardNew = null; st.cardInput = ""; }, t().cardDone);
+}
+
+function viewCard(c) {
+  return h("div", { class: "card" },
+    c.icon ? h("img", { src: c.icon, alt: "", class: "card-icon", width: "64", height: "64" }) : null,
+    h("div", { class: "card-body" },
+      c.cover ? h("img", { src: c.cover, alt: "", class: "card-cover" }) : null,
+      h("p", {}, c.description || "—"),
+      h("p", { class: "dim small mono" }, c.url)));
 }
 
 /** Sends a transaction from ChainIntegrate's UP through its wallet and waits for it. */
@@ -524,7 +618,14 @@ function viewVehicles() {
       ? h("p", { class: "dim" }, tx.lsp12NotUp)
       : d.lsp12Listed
         ? h("p", { class: "okline" }, tx.lsp12Listed)
-        : h("div", {}, h("p", { class: "warn" }, tx.lsp12Missing), btn(tx.lsp12Add, addLsp12, "small")));
+        : h("div", {}, h("p", { class: "warn" }, tx.lsp12Missing), btn(tx.lsp12Add, addLsp12, "small")),
+
+    h("h3", {}, tx.card),
+    !d.card ? h("p", { class: "dim" }, tx.cardNone) : d.card.error ? h("p", { class: "warn" }, tx.cardBroken(d.card.error)) : viewCard(d.card),
+    h("div", { class: "inline" },
+      h("input", { type: "text", placeholder: tx.cardInput, value: st.cardInput, spellcheck: "false", oninput: (e) => { st.cardInput = e.target.value; st.cardNew = null; } }),
+      btn(tx.cardCheck, checkCard, "small ghost")),
+    st.cardNew ? h("div", { class: "preview" }, h("p", { class: "okline small" }, tx.cardPreview), viewCard(st.cardNew.card), btn(tx.cardPublish, publishCard, "small")) : null);
 }
 
 function render() {
