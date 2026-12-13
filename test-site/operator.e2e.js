@@ -121,9 +121,11 @@ async function main() {
     await page.goto(url);
     await page.getByRole("button", { name: /Collega/ }).click();
     await page.getByRole("heading", { name: "Scegli il wallet" }).waitFor();
-    const names = await page.locator("section.panel button").allInnerTexts();
+    assert(await page.getByText(/Il tuo wallet non compare\?/).isVisible(), "the choice explains how to enable a wallet that asks for the site first");
+    const names = (await page.locator("section.panel button").allInnerTexts()).filter((n) => !/Collega/.test(n));
     assert(names.length === 3 && names.includes("Universal Profile (window.lukso)") && !names.some((n) => /ChainIntegrate/.test(n)),
       "the choice lists the announced wallets and window.lukso, once each, without the ChainIntegrate Account: " + names.join(", "));
+    await page.screenshot({ path: path.join(SHOTS, "operator-choose.png") });
     await page.getByRole("button", { name: "Test UP" }).click();
     await page.getByText("Accesso riservato").waitFor();
     assert(true, "an account other than the owner is refused");
