@@ -53,7 +53,8 @@ const T = {
     tagline: "Registri delle aziende, arbitro e factory (solo ChainIntegrate).",
     connect: "Collega il wallet della UP di ChainIntegrate",
     chooseWallet: "Scegli il wallet",
-    noWallet: "Nessun wallet trovato: installa l'estensione Universal Profile di LUKSO o UP Wallet.",
+    walletHint: "Il tuo wallet non compare? Se chiede di abilitare questo sito (l'estensione Universal Profile lo fa al primo uso), consentilo dal wallet e premi di nuovo Collega.",
+    noWallet: "Nessun wallet trovato: installa l'estensione Universal Profile di LUKSO o UP Wallet. Se è già installata, abilita questo sito dal wallet e premi di nuovo Collega.",
     wrongNetwork: (c) => `Il wallet è sulla rete ${c}: passa a LUKSO (${CONFIG.chainId}).`,
     reserved: "Accesso riservato: questo account non è il proprietario dei contratti di CarTrace.",
     connected: (a) => `Collegato: ${a}, proprietario della factory.`,
@@ -125,7 +126,8 @@ const T = {
     tagline: "Business registers, arbiter and factories (ChainIntegrate only).",
     connect: "Connect the wallet of ChainIntegrate's UP",
     chooseWallet: "Choose the wallet",
-    noWallet: "No wallet found: install LUKSO's Universal Profile extension or UP Wallet.",
+    walletHint: "Your wallet is missing? If it asks to enable this site (the Universal Profile extension does at first use), allow it in the wallet and press Connect again.",
+    noWallet: "No wallet found: install LUKSO's Universal Profile extension or UP Wallet. If it is installed, enable this site in the wallet and press Connect again.",
     wrongNetwork: (c) => `The wallet is on network ${c}: switch to LUKSO (${CONFIG.chainId}).`,
     reserved: "Restricted: this account is not the owner of CarTrace's contracts.",
     connected: (a) => `Connected: ${a}, the factory's owner.`,
@@ -249,8 +251,11 @@ function discover() {
     setTimeout(() => {
       window.removeEventListener("eip6963:announceProvider", on);
       const list = [...found.values()];
-      if (!list.length && window.lukso) list.push({ info: { name: "Universal Profile", rdns: "window.lukso", uuid: "lukso" }, provider: window.lukso });
-      if (!list.length && window.ethereum) list.push({ info: { name: "Wallet", rdns: "window.ethereum", uuid: "ethereum" }, provider: window.ethereum });
+      // Wallets that only inject a global (the Universal Profile extension as window.lukso, older wallets as
+      // window.ethereum) are listed too, unless the same provider has already announced itself.
+      const known = (p) => list.some((w) => w.provider === p);
+      if (window.lukso && !known(window.lukso)) list.push({ info: { name: "Universal Profile (window.lukso)", rdns: "window.lukso", uuid: "lukso" }, provider: window.lukso });
+      if (window.ethereum && !known(window.ethereum)) list.push({ info: { name: "Browser wallet (window.ethereum)", rdns: "window.ethereum", uuid: "ethereum" }, provider: window.ethereum });
       resolve(list);
     }, 800);
   });
@@ -427,9 +432,10 @@ async function addLsp12() {
 function viewConnect() {
   const tx = t();
   if (st.wallets.length > 1 && !st.wallet) {
-    return h("section", { class: "panel narrow" }, h("h2", {}, tx.chooseWallet), st.wallets.map((w) => btn(w.info.name, () => connect(w), "ghost wide")));
+    return h("section", { class: "panel narrow" }, h("h2", {}, tx.chooseWallet), st.wallets.map((w) => btn(w.info.name, () => connect(w), "ghost wide")),
+      h("p", { class: "hint" }, tx.walletHint), btn(tx.connect, start, "small ghost"));
   }
-  return h("section", { class: "hero" }, h("h1", {}, tx.title), h("p", { class: "dim" }, tx.tagline), btn(tx.connect, start, "primary"));
+  return h("section", { class: "hero" }, h("h1", {}, tx.title), h("p", { class: "dim" }, tx.tagline), btn(tx.connect, start, "primary"), h("p", { class: "hint" }, tx.walletHint));
 }
 
 function viewRegisters() {
