@@ -15,6 +15,7 @@ function configFromDeployment(file) {
     factory: d.serviceRegistryFactory,
     vehicleRegistry: d.vehicleRegistry,
     deployBlock: d.deployBlock || 0,
+    ipfsGateway: "https://ipfs.chainintegrate.it",
   };
 }
 
@@ -39,7 +40,7 @@ async function buildOperator({ config, outDir }) {
     }],
   });
   fs.copyFileSync(path.join(OPS, "operator.html"), path.join(outDir, "operator.html"));
-  return new URL(config.rpc).origin;
+  return { rpc: new URL(config.rpc).origin, ipfs: new URL(config.ipfsGateway || "https://ipfs.chainintegrate.it").origin };
 }
 
 module.exports = { buildOperator, configFromDeployment };

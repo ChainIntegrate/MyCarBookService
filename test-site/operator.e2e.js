@@ -39,10 +39,17 @@ async function deploy(signer, dir, name, args = []) {
   return c;
 }
 
-function serve(dir, rpcOrigin) {
-  const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${rpcOrigin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+// The page and, under /ipfs/<cid>, a stand-in for ChainIntegrate's IPFS gateway (`ipfs`: cid → bytes).
+function serve(dir, rpcOrigin, ipfs) {
+  const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${rpcOrigin} 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
   const server = http.createServer((req, res) => {
+    const m = /^\/ipfs\/([A-Za-z0-9]+)$/.exec(req.url);
+    if (m) {
+      if (!ipfs.has(m[1])) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      return res.end(ipfs.get(m[1]));
+    }
     const file = path.join(dir, path.normalize(decodeURIComponent(req.url.split("?")[0])).replace(/^(\.\.[/\\])+/, ""));
     if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream", "Content-Security-Policy": csp });
@@ -78,9 +85,24 @@ async function main() {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "cartrace-ops-"));
     fs.mkdirSync(path.join(out, "assets"));
     fs.copyFileSync(path.join(ROOT, "site", "www", "assets", "ops.css"), path.join(out, "assets", "ops.css"));
-    const rpcOrigin = await buildOperator({ config, outDir: out });
-    server = await serve(out, rpcOrigin);
-    const url = `http://127.0.0.1:${server.address().port}/operator.html`;
+    const ipfs = new Map();
+    server = await serve(out, new URL(RPC).origin, ipfs);
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await buildOperator({ config: { ...config, ipfsGateway: origin }, outDir: out });
+    const url = `${origin}/operator.html`;
+
+    // The collection card as scripts/collection-metadata.js builds it, with stand-in CIDs.
+    const fakeCid = (n) => "Qm" + String(n).repeat(44).slice(0, 44);
+    const icon = fs.readFileSync(path.join(ROOT, "tools", "lsp4", "icon-512.png"));
+    const cover = fs.readFileSync(path.join(ROOT, "tools", "lsp4", "cover-1200x630.png"));
+    const icon256 = fs.readFileSync(path.join(ROOT, "tools", "lsp4", "icon-256.png"));
+    ipfs.set(fakeCid(1), icon).set(fakeCid(2), cover).set(fakeCid(5), icon256);
+    const im = (buf, cid, w, h) => ({ width: w, height: h, url: `ipfs://${cid}`, verification: { method: "keccak256(bytes)", data: ethers.keccak256(buf) } });
+    const cardJson = Buffer.from(JSON.stringify({ LSP4Metadata: { description: "CarTrace test card", links: [], icon: [im(icon, fakeCid(1), 512, 512), im(icon256, fakeCid(5), 256, 256)], images: [[im(cover, fakeCid(2), 1200, 630)]], assets: [], attributes: [] } }));
+    ipfs.set(fakeCid(3), cardJson);
+    // The second size of the icon does not match its hash.
+    const badJson = Buffer.from(JSON.stringify({ LSP4Metadata: { description: "bad", icon: [im(icon, fakeCid(1), 512, 512), { ...im(icon256, fakeCid(5), 256, 256), verification: { method: "keccak256(bytes)", data: ethers.ZeroHash } }] } }));
+    ipfs.set(fakeCid(4), badJson);
 
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
@@ -207,6 +229,24 @@ async function main() {
     assert((await upData.getData(L.LSP12_ARRAY_KEY)) === "0x00000000000000000000000000000001", "LSP12IssuedAssets[] has one entry");
     assert(ethers.getAddress(await upData.getData("0x7c8c3416d6cda87cd42c71ea1843df2800000000000000000000000000000000")) === config.vehicleRegistry, "the entry is the vehicle registry");
     assert(await page.getByText("è già tra gli asset emessi").isVisible(), "the page shows it as listed");
+
+    // Collection card.
+    await page.getByText("Nessuna scheda").waitFor();
+    const cardInput = page.getByPlaceholder(/Nuova scheda/);
+    await cardInput.fill(`ipfs://${fakeCid(4)}`);
+    await page.getByRole("button", { name: "Verifica" }).click();
+    await page.getByText(/Scheda non valida: icon: the image's hash does not match/).waitFor();
+    assert(true, "a card whose image does not match its hash is refused");
+    await cardInput.fill(`ipfs://${fakeCid(3)}`);
+    await page.getByRole("button", { name: "Verifica" }).click();
+    await page.getByText(/Anteprima della nuova scheda/).waitFor();
+    await page.getByRole("button", { name: "Pubblica sul registro veicoli" }).click();
+    await page.getByText("Scheda pubblicata.").waitFor();
+    const cardValue = await new ethers.Contract(config.vehicleRegistry, ["function getData(bytes32) view returns (bytes)"], provider).getData(L.LSP4_METADATA_KEY);
+    assert(cardValue === L.encodeVerifiableUri(`ipfs://${fakeCid(3)}`, cardJson), "LSP4Metadata on the vehicle registry is the card's VerifiableURI");
+    assert(await page.locator("img.card-cover").first().evaluate((img) => img.complete && img.naturalWidth === 1200), "the published card shows its cover image from the gateway");
+    assert(await page.getByText("CarTrace test card").isVisible(), "the published card shows its description");
+    assert(await page.getByText("icon 512×512 · icon 256×256 · cover 1200×630").first().isVisible(), "the card lists every size it checked");
     await page.screenshot({ path: path.join(SHOTS, "operator-it.png"), fullPage: true });
 
     // English, and a phone.

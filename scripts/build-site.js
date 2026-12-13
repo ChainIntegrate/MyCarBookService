@@ -58,7 +58,7 @@ for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".html"))) {
   }
 }
 
-const rpcOrigin = await buildOperator({
+const origins = await buildOperator({
   config: configFromDeployment(path.join(__dirname, "..", "deployments", "luksoMainnet.json")),
   outDir: OUT,
 });
@@ -69,7 +69,7 @@ for (const file of walk(OUT)) {
   if (/\.(html|js|css|svg|txt|json)$/.test(file)) check(file, fs.readFileSync(file, "utf8"));
   check(file, rel);
 }
-console.log(`site/www built: ${Object.keys(strings).join(", ")}; no forbidden words; operator page (RPC ${rpcOrigin})`);
+console.log(`site/www built: ${Object.keys(strings).join(", ")}; no forbidden words; operator page (RPC ${origins.rpc}, IPFS ${origins.ipfs})`);
 })().catch((e) => {
   console.error(e.message || e);
   process.exit(1);
