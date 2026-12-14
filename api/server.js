@@ -7,6 +7,7 @@ const { createApp } = require("./lib/app");
 const { createChain } = require("./lib/chain");
 const { createAccountCheck } = require("./lib/accounts");
 const { createIpfs, createLedger } = require("./lib/ipfs");
+const { redactor } = require("./lib/redact");
 
 const config = loadConfig();
 const provider = new ethers.JsonRpcProvider(config.rpc, config.chainId, { staticNetwork: true });
@@ -21,4 +22,4 @@ const app = createApp({
   const id = Number((await provider.getNetwork()).chainId);
   if (id !== config.chainId) { console.error(`the node answers chain ${id}, not ${config.chainId}`); process.exit(1); }
   app.server().listen(config.port, config.host, () => console.log(`cartrace-api: chain ${config.chainId}, http://${config.host}:${config.port}/api/`));
-})().catch((e) => { console.error(e.message); process.exit(1); });
+})().catch((e) => { console.error(redactor(config.rpc)(e.message)); process.exit(1); });

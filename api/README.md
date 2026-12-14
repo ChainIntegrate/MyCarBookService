@@ -57,6 +57,14 @@ In `/etc/cartrace-api/`, readable by the service only:
 | `session-key` | sessions' and tickets' key | everyone signs in again |
 | `account-check-key` | CarTrace's key for the account service (the same line is in its `project-keys`) | a new one in both places |
 
+## Keys never leave the server
+
+- In files under `/etc/cartrace-api/`, readable by root and the service only; never in the repository, the configuration
+  or a page (the operator page reads through `/api/rpc`).
+- ethers writes the node's URL, key included, into its errors: everything the service logs goes through
+  `lib/redact.js` first (the URL and the key become `<node>`); answers never carry an error's text. Tested.
+- At installation the key is typed with `read -s`: not shown, not kept in the shell's history, never on a command line.
+
 ## Installation on the server
 
 ```bash
@@ -64,7 +72,7 @@ sudo useradd --system --no-create-home --shell /usr/sbin/nologin cartrace-api
 sudo install -d -m 750 -o root -g cartrace-api /etc/cartrace-api
 sudo install -d -m 700 -o cartrace-api -g cartrace-api /var/lib/cartrace-api
 for f in vin-key session-key account-check-key; do openssl rand -hex 32 | sudo install -m 640 -o root -g cartrace-api /dev/stdin /etc/cartrace-api/$f; done
-echo "https://rpc.chainintegrate.it/rpc/<CarTrace API's key>" | sudo install -m 640 -o root -g cartrace-api /dev/stdin /etc/cartrace-api/rpc-url
+read -rs -p "Node key for cartrace-api: " K; echo; printf 'https://rpc.chainintegrate.it/rpc/%s\n' "$K" | sudo install -m 640 -o root -g cartrace-api /dev/stdin /etc/cartrace-api/rpc-url; unset K
 sudo cp /var/www/mycarbook-service/api/config.example.json /etc/cartrace-api/config.json
 cd /var/www/mycarbook-service/api && npm ci --omit=dev
 sudo cp cartrace-api.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cartrace-api

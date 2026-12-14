@@ -286,4 +286,31 @@ describe("CarTrace /api/", function () {
       expect(r.body.problem).to.equal("headers");
     });
   });
+
+  describe("the node's key", () => {
+    it("never appears in an answer or in the log when the node fails", async () => {
+      const rpc = "https://rpc.chainintegrate.it/rpc/NODEKEY0123456789";
+      const logs = [];
+      const failing = async () => { throw new Error(`server response 403 Forbidden (request={  }, info={ "requestUrl": "${rpc}" })`); };
+      const app = createApp({
+        config: { ...ctx.config, rpc },
+        chain: { isValidSignature: failing, isAdministrator: failing, carsOf: failing, registersOf: failing, operatorOf: failing },
+        isAccount: async () => true, ipfsAdd: failing, ledger: { append() {} },
+        log: { error: (...a) => logs.push(a.join(" ")) },
+        fetchImpl: failing,
+      });
+      const server = app.server().listen(0, "127.0.0.1");
+      await new Promise((r) => server.once("listening", r));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const h = { "content-type": "application/json", "x-cartrace": "1", cookie: ctx.ownerCookie };
+      const answers = [];
+      for (const [route, body] of [["/api/me", null], ["/api/rpc", { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }], ["/api/files", { purpose: "data", data: envelope().toString("base64") }]]) {
+        const res = await fetch(base + route, body ? { method: "POST", headers: h, body: JSON.stringify(body) } : { headers: h });
+        answers.push(res.status + " " + (await res.text()));
+      }
+      server.close();
+      expect(logs.join("\n")).to.include("<node>");
+      expect(answers.join("\n") + logs.join("\n")).to.not.include("NODEKEY0123456789");
+    });
+  });
 });

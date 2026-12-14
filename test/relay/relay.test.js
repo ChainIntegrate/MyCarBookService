@@ -230,3 +230,30 @@ describe("CarTrace relayer", function () {
     }
   });
 });
+
+describe("CarTrace relayer: the node's key", function () {
+  it("never appears in an answer or in the log when the node fails", async () => {
+    const http = require("http");
+    const node = http.createServer((q, r) => { r.writeHead(403); r.end("forbidden"); });
+    await new Promise((ok) => node.listen(0, "127.0.0.1", ok));
+    const rpc = `http://127.0.0.1:${node.address().port}/rpc/NODEKEY0123456789`;
+    const provider = new ethers.JsonRpcProvider(rpc, 42, { staticNetwork: true });
+    const logs = [];
+    const relayer = createRelayer({ provider, wallet: ethers.Wallet.createRandom().connect(provider), config: { rpc, factory: ethers.Wallet.createRandom().address, chainId: 42, stateFile: null }, logger: (...a) => logs.push(a.join(" ")) });
+    await new Promise((ok) => relayer.server.listen(0, "127.0.0.1", ok));
+    const base = `http://127.0.0.1:${relayer.server.address().port}`;
+    const answers = [];
+    for (const [route, init] of [["/relay/info", {}], ["/relay/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ registry: ethers.Wallet.createRandom().address, method: "setOperatorSigned", args: [] }) }]]) {
+      const res = await fetch(base + route, init);
+      answers.push(res.status + " " + (await res.text()));
+    }
+    await relayer.watch();
+    await relayer.checkBalance().catch((e) => logs.push("checkBalance threw"));
+    relayer.server.close();
+    node.close();
+    expect(answers.every((a) => /^5\d\d /.test(a))).to.equal(true);
+    expect(logs.length).to.be.greaterThan(0);
+    expect(answers.join("\n") + logs.join("\n")).to.not.include("NODEKEY0123456789");
+    expect(logs.join("\n")).to.include("<node>");
+  });
+});

@@ -65,7 +65,7 @@ sudo install -d -m 750 -o root -g cartrace-relay /etc/cartrace-relay
 cd /var/www/mycarbook-service/relay && npm ci --omit=dev
 sudo node relay.js new-key /etc/cartrace-relay/relayer.key   # prints the relayer's address
 sudo chown cartrace-relay:cartrace-relay /etc/cartrace-relay/relayer.key
-echo "https://rpc.chainintegrate.it/rpc/<the relayer's key>" | sudo install -m 640 -o root -g cartrace-relay /dev/stdin /etc/cartrace-relay/rpc-url
+read -rs -p "Node key for cartrace-relay: " K; echo; printf 'https://rpc.chainintegrate.it/rpc/%s\n' "$K" | sudo install -m 640 -o root -g cartrace-relay /dev/stdin /etc/cartrace-relay/rpc-url; unset K
 sudo install -m 640 -o root -g cartrace-relay config.example.json /etc/cartrace-relay/config.json
 sudo install -m 600 -o cartrace-relay -g cartrace-relay smtp.env.example /etc/cartrace-relay/smtp.env   # then the password
 sudo cp cartrace-relay.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cartrace-relay

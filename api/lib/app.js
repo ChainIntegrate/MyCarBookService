@@ -24,6 +24,7 @@ const S = require("./session");
 const { normalizeVin, checkDigit, vehicleId } = require("./vin");
 const { checkPayload } = require("./payload");
 const { perMinute, Daily } = require("./limits");
+const { redactor } = require("./redact");
 
 const MAX_BODY = 7 * 1024 * 1024 + 1024;
 const RPC_READ = new Set(["eth_chainId", "eth_blockNumber", "eth_call", "eth_estimateGas", "eth_gasPrice", "eth_feeHistory", "eth_maxPriorityFeePerGas",
@@ -45,8 +46,11 @@ function uploadMessage({ domain, register, contentHash, nonce, validUntil }) {
   return ["CarTrace upload", `Site: ${domain}`, `Register: ${ethers.getAddress(register)}`, `Content: ${contentHash}`, `Nonce: ${nonce}`, `Valid until: ${validUntil}`].join("\n");
 }
 
-function createApp({ config, chain, isAccount, ipfsAdd, ledger, log = console, fetchImpl = fetch }) {
+function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = console, fetchImpl = fetch }) {
   const L = config.limits;
+  // Nothing logged may carry the node's URL and key (ethers writes the request URL into its errors).
+  const hide = redactor(config.rpc);
+  const log = { error: (...a) => rawLog.error(...a.map(hide)) };
   const minute = perMinute();
   const daily = new Daily(config.dataDir);
   const usedNonces = S.nonceStore();
