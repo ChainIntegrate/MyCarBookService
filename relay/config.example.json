@@ -1,7 +1,7 @@
 {
   "keyFile": "/etc/cartrace-relay/relayer.key",
   "listen": { "host": "127.0.0.1", "port": 8821 },
-  "rpc": "https://rpc.mainnet.lukso.network",
+  "rpcFile": "/etc/cartrace-relay/rpc-url",
   "chainId": 42,
   "factory": "0x0680Cb113E7A11513E60fA970081bEC95D33C5E7",
   "allowedOrigins": [],

@@ -10,7 +10,8 @@ const OPS = path.join(__dirname, "..", "site", "ops");
 function configFromDeployment(file) {
   const d = JSON.parse(fs.readFileSync(file, "utf8"));
   return {
-    rpc: d.chainId === 42 ? "https://rpc.mainnet.lukso.network" : "https://rpc.testnet.lukso.network",
+    // ChainIntegrate's node through CarTrace's /api/rpc (same origin): the node's key never reaches the page.
+    rpc: "/api/rpc",
     chainId: d.chainId,
     factory: d.serviceRegistryFactory,
     vehicleRegistry: d.vehicleRegistry,
@@ -40,7 +41,7 @@ async function buildOperator({ config, outDir }) {
     }],
   });
   fs.copyFileSync(path.join(OPS, "operator.html"), path.join(outDir, "operator.html"));
-  return { rpc: new URL(config.rpc).origin, ipfs: new URL(config.ipfsGateway || "https://ipfs.chainintegrate.it").origin };
+  return { rpc: config.rpc, ipfs: new URL(config.ipfsGateway || "https://ipfs.chainintegrate.it").origin };
 }
 
 module.exports = { buildOperator, configFromDeployment };

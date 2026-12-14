@@ -39,11 +39,28 @@ async function deploy(signer, dir, name, args = []) {
   return c;
 }
 
-// The page and, under /ipfs/<cid>, a stand-in for ChainIntegrate's IPFS gateway (`ipfs`: cid → bytes).
-function serve(dir, rpcOrigin, ipfs) {
-  const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${rpcOrigin} 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+// The page; under /ipfs/<cid>, a stand-in for ChainIntegrate's IPFS gateway (`ipfs`: cid → bytes); under /api/rpc, a
+// stand-in for CarTrace's /api/rpc in front of the local node, with its rules: the API's header, one call per request,
+// logs over at most 100,000 blocks. The CSP lets the page reach its own site only, as on the server.
+function serve(dir, ipfs, rpcLog) {
+  const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
   const server = http.createServer((req, res) => {
+    if (req.url === "/api/rpc") {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", async () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString() || "null");
+        const bad = req.method !== "POST" || req.headers["x-cartrace"] !== "1" || !body || Array.isArray(body) ||
+          (body.method === "eth_getLogs" && !(body.params[0].address && BigInt(body.params[0].toBlock) - BigInt(body.params[0].fromBlock) <= 100000n));
+        rpcLog.push(bad ? "REFUSED " + JSON.stringify(body).slice(0, 80) : body.method);
+        if (bad) { res.writeHead(400, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: "not_allowed" })); }
+        const up = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(await up.text());
+      });
+      return;
+    }
     const m = /^\/ipfs\/([A-Za-z0-9]+)$/.exec(req.url);
     if (m) {
       if (!ipfs.has(m[1])) { res.writeHead(404); return res.end(); }
@@ -86,9 +103,10 @@ async function main() {
     fs.mkdirSync(path.join(out, "assets"));
     fs.copyFileSync(path.join(ROOT, "site", "www", "assets", "ops.css"), path.join(out, "assets", "ops.css"));
     const ipfs = new Map();
-    server = await serve(out, new URL(RPC).origin, ipfs);
+    const rpcLog = [];
+    server = await serve(out, ipfs, rpcLog);
     const origin = `http://127.0.0.1:${server.address().port}`;
-    await buildOperator({ config: { ...config, ipfsGateway: origin }, outDir: out });
+    await buildOperator({ config: { ...config, rpc: "/api/rpc", ipfsGateway: origin }, outDir: out });
     const url = `${origin}/operator.html`;
 
     // The collection card as scripts/collection-metadata.js builds it, with stand-in CIDs.
@@ -259,6 +277,7 @@ async function main() {
     assert(overflow <= 0, "no horizontal page scroll on a phone");
     await page.screenshot({ path: path.join(SHOTS, "operator-phone.png"), fullPage: true });
 
+    assert(rpcLog.length > 20 && !rpcLog.some((l) => l.startsWith("REFUSED")), `the page reads the network only through /api/rpc, within its rules (${rpcLog.length} calls)`);
     assert(errors.length === 0, "no console errors" + (errors.length ? ": " + errors.join(" | ") : ""));
     console.log("operator page: all checks passed");
   } finally {

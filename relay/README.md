@@ -44,6 +44,9 @@ Then, for every operation:
   (charged only for operations actually sent);
 - one transaction at a time; the journal (`/var/lib/cartrace-relay/journal.json`) keeps what was sent across a restart.
 
+The network: ChainIntegrate's node (`rpcFile`, `/etc/cartrace-relay/rpc-url`, with the relayer's own key), never a
+public node.
+
 Origins: the site itself (same origin) and `allowedOrigins` (the staff app, later); any other site is refused.
 
 ## E-mails
@@ -62,6 +65,7 @@ sudo install -d -m 750 -o root -g cartrace-relay /etc/cartrace-relay
 cd /var/www/mycarbook-service/relay && npm ci --omit=dev
 sudo node relay.js new-key /etc/cartrace-relay/relayer.key   # prints the relayer's address
 sudo chown cartrace-relay:cartrace-relay /etc/cartrace-relay/relayer.key
+echo "https://rpc.chainintegrate.it/rpc/<the relayer's key>" | sudo install -m 640 -o root -g cartrace-relay /dev/stdin /etc/cartrace-relay/rpc-url
 sudo install -m 640 -o root -g cartrace-relay config.example.json /etc/cartrace-relay/config.json
 sudo install -m 600 -o cartrace-relay -g cartrace-relay smtp.env.example /etc/cartrace-relay/smtp.env   # then the password
 sudo cp cartrace-relay.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cartrace-relay

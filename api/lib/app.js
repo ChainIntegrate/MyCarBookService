@@ -8,6 +8,9 @@
 //   GET  /api/me                                                -> the account, its cars and limit, its registers
 //   POST /api/vehicle-id         { vin }                        -> { vehicleId, checkDigit }
 //   POST /api/files              { purpose, data }              -> { cid, uri, keccak256, size }
+//   POST /api/rpc                { jsonrpc, id, method, params } -> the node's answer: reading only, one call per
+//        request, logs of one address over at most 100,000 blocks; the site's pages read ChainIntegrate's node
+//        through it, so the node's key never reaches a browser
 //        (or, for a business's staff phone, without a session: { purpose, data, operator: { register, key, nonce,
 //        validUntil, signature } }, a personal_sign of uploadMessage(...) by an operator key of an active register)
 //
@@ -22,7 +25,16 @@ const { normalizeVin, checkDigit, vehicleId } = require("./vin");
 const { checkPayload } = require("./payload");
 const { perMinute, Daily } = require("./limits");
 
-const MAX_BODY = 7 * 1024 * 1024 + 1024; // a 5 MB file in base64 and the fields around it
+const MAX_BODY = 7 * 1024 * 1024 + 1024;
+const RPC_READ = new Set(["eth_chainId", "eth_blockNumber", "eth_call", "eth_estimateGas", "eth_gasPrice", "eth_feeHistory", "eth_maxPriorityFeePerGas",
+  "eth_getBalance", "eth_getCode", "eth_getStorageAt", "eth_getTransactionCount", "eth_getTransactionByHash", "eth_getTransactionReceipt",
+  "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getLogs"]);
+const MAX_LOG_BLOCKS = 100000n;
+function logsFilterOk(f) {
+  if (!f || typeof f !== "object" || !f.address) return false;
+  if (f.blockHash) return f.fromBlock === undefined && f.toBlock === undefined;
+  try { const a = BigInt(f.fromBlock), b = BigInt(f.toBlock); return a <= b && b - a <= MAX_LOG_BLOCKS; } catch { return false; }
+} // a 5 MB file in base64 and the fields around it
 
 class HttpError extends Error {
   constructor(status, code, extra = {}) { super(code); this.status = status; this.code = code; this.extra = extra; }
@@ -33,7 +45,7 @@ function uploadMessage({ domain, register, contentHash, nonce, validUntil }) {
   return ["CarTrace upload", `Site: ${domain}`, `Register: ${ethers.getAddress(register)}`, `Content: ${contentHash}`, `Nonce: ${nonce}`, `Valid until: ${validUntil}`].join("\n");
 }
 
-function createApp({ config, chain, isAccount, ipfsAdd, ledger, log = console }) {
+function createApp({ config, chain, isAccount, ipfsAdd, ledger, log = console, fetchImpl = fetch }) {
   const L = config.limits;
   const minute = perMinute();
   const daily = new Daily(config.dataDir);
@@ -134,6 +146,24 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log = console })
       ledger.append({ cid, purpose: body.purpose, by: who, tier, bytes: bytes.length });
       return { cid, uri: `ipfs://${cid}`, keccak256: contentHash, size: bytes.length };
     },
+  };
+
+  routes["POST /api/rpc"] = async ({ body, ip }) => {
+    if (!minute(`rpc:${ip}`, L.rpcPerIpPerMinute || 120)) throw new HttpError(429, "rate_limited");
+    if (!body || Array.isArray(body) || !RPC_READ.has(body.method) || !Array.isArray(body.params || []) || JSON.stringify(body).length > 16384) {
+      throw new HttpError(400, "not_allowed", { problem: "rpc_method" });
+    }
+    const params = body.params || [];
+    if (body.method === "eth_getLogs" && !logsFilterOk(params[0])) throw new HttpError(400, "not_allowed", { problem: "rpc_logs_range" });
+    const id = typeof body.id === "number" || typeof body.id === "string" ? body.id : 1;
+    let b;
+    try {
+      const r = await fetchImpl(config.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: body.method, params }), signal: AbortSignal.timeout(15000) });
+      b = await r.json();
+    } catch { throw new HttpError(502, "upstream"); }
+    if (b && b.error) return { jsonrpc: "2.0", id, error: { code: Number.isInteger(b.error.code) ? b.error.code : -32603, message: String(b.error.message || "error").slice(0, 300), ...(b.error.data !== undefined ? { data: b.error.data } : {}) } };
+    if (!b || !("result" in b)) throw new HttpError(502, "upstream");
+    return { jsonrpc: "2.0", id, result: b.result };
   };
 
   function handler(req, res) {
