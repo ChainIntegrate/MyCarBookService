@@ -1,0 +1,17 @@
+{
+  "rpc": "https://rpc.mainnet.lukso.network",
+  "chainId": 42,
+  "factory": "0x0680Cb113E7A11513E60fA970081bEC95D33C5E7",
+  "vehicleRegistry": "0x7dEba0721335F97c25A48ad86bB4717B1E2c8Bd4",
+  "origin": "https://cartrace.chainintegrate.it",
+  "host": "127.0.0.1",
+  "port": 8820,
+  "ipfsApi": "http://161.97.130.81:5001",
+  "vinKeyFile": "/etc/cartrace-api/vin-key",
+  "sessionKeyFile": "/etc/cartrace-api/session-key",
+  "accountCheck": {
+    "url": "https://account.chainintegrate.it/api/account/check",
+    "keyFile": "/etc/cartrace-api/account-check-key"
+  },
+  "dataDir": "/var/lib/cartrace-api"
+}

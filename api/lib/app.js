@@ -1,0 +1,183 @@
+"use strict";
+// CarTrace's /api/ (docs/DESIGN.md §7, §11.3). Plain node:http behind nginx, which sets X-Real-IP.
+//
+//   GET  /api/health
+//   POST /api/session/challenge  { address }                    -> { message, ticket }
+//   POST /api/session            { message, ticket, signature } -> { account, administrator } + the session cookie
+//   POST /api/session/end                                       -> clears the cookie
+//   GET  /api/me                                                -> the account, its cars and limit, its registers
+//   POST /api/vehicle-id         { vin }                        -> { vehicleId, checkDigit }
+//   POST /api/files              { purpose, data }              -> { cid, uri, keccak256, size }
+//        (or, for a business's staff phone, without a session: { purpose, data, operator: { register, key, nonce,
+//        validUntil, signature } }, a personal_sign of uploadMessage(...) by an operator key of an active register)
+//
+// Every POST must carry "content-type: application/json" and "x-cartrace: 1", and an Origin, when present, equal
+// to the site's (the cookie is SameSite=Strict as well). Answers are JSON { error, problem? } on failure. Nothing
+// about a VIN or a file's content is ever logged.
+const crypto = require("crypto");
+const http = require("http");
+const { ethers } = require("ethers");
+const S = require("./session");
+const { normalizeVin, checkDigit, vehicleId } = require("./vin");
+const { checkPayload } = require("./payload");
+const { perMinute, Daily } = require("./limits");
+
+const MAX_BODY = 7 * 1024 * 1024 + 1024; // a 5 MB file in base64 and the fields around it
+
+class HttpError extends Error {
+  constructor(status, code, extra = {}) { super(code); this.status = status; this.code = code; this.extra = extra; }
+}
+
+/** The message a staff phone signs for one upload. */
+function uploadMessage({ domain, register, contentHash, nonce, validUntil }) {
+  return ["CarTrace upload", `Site: ${domain}`, `Register: ${ethers.getAddress(register)}`, `Content: ${contentHash}`, `Nonce: ${nonce}`, `Valid until: ${validUntil}`].join("\n");
+}
+
+function createApp({ config, chain, isAccount, ipfsAdd, ledger, log = console }) {
+  const L = config.limits;
+  const minute = perMinute();
+  const daily = new Daily(config.dataDir);
+  const usedNonces = S.nonceStore();
+  const usedUploadNonces = S.nonceStore();
+
+  const sessionOf = (req) => {
+    const s = S.readCookie(config.sessionKey, req.headers.cookie);
+    if (!s) throw new HttpError(401, "no_session");
+    return s;
+  };
+
+  /** "business" when the session's key is an administrator and the account has an active register. */
+  async function tierOf(s) {
+    if (!s.admin) return { tier: "owner", registers: null };
+    const registers = await chain.registersOf(s.account);
+    return { tier: registers.some((r) => r.active) ? "business" : "owner", registers };
+  }
+
+  const routes = {
+    "GET /api/health": async () => ({ ok: true, chainId: config.chainId }),
+
+    "POST /api/session/challenge": async ({ body }) => {
+      if (!body || typeof body.address !== "string" || !ethers.isAddress(body.address)) throw new HttpError(400, "bad_request", { problem: "address" });
+      return S.challenge({ key: config.sessionKey, domain: config.domain, origin: config.origin, chainId: config.chainId, address: body.address });
+    },
+
+    "POST /api/session": async ({ body, setCookie }) => {
+      let v;
+      try {
+        v = await S.verify({ key: config.sessionKey, domain: config.domain, origin: config.origin, chainId: config.chainId, message: body && body.message, ticket: body && body.ticket, signature: body && body.signature, isValidSignature: chain.isValidSignature, usedNonces });
+      } catch (e) {
+        if (e.code) throw new HttpError(e.code === "bad_signature" ? 401 : 400, e.code);
+        throw e;
+      }
+      let yes;
+      try { yes = await isAccount(v.account); } catch (e) { log.error("account check:", e.message); throw new HttpError(503, "account_service_unavailable"); }
+      if (!yes) throw new HttpError(403, "not_an_account");
+      const admin = await chain.isAdministrator(v.account, v.key);
+      setCookie(S.setCookie(config.sessionKey, { account: v.account, key: v.key, admin, exp: v.expires }));
+      return { account: v.account, administrator: admin, expires: new Date(v.expires).toISOString() };
+    },
+
+    "POST /api/session/end": async ({ setCookie }) => { setCookie(S.clearCookie()); return { ok: true }; },
+
+    "GET /api/me": async ({ req }) => {
+      const s = sessionOf(req);
+      const [cars, t] = await Promise.all([chain.carsOf(s.account), tierOf(s)]);
+      const registers = t.registers || (await chain.registersOf(s.account));
+      return { account: s.account, administrator: s.admin, cars, carLimit: t.tier === "business" ? null : L.carLimit, registers };
+    },
+
+    "POST /api/vehicle-id": async ({ req, body }) => {
+      const s = sessionOf(req);
+      const vin = normalizeVin(body && body.vin);
+      if (!vin) throw new HttpError(400, "bad_request", { problem: "vin" });
+      const t = await tierOf(s);
+      if (t.tier === "owner") {
+        const cars = await chain.carsOf(s.account);
+        if (cars >= L.carLimit) throw new HttpError(403, "car_limit", { cars, carLimit: L.carLimit });
+      }
+      if (!daily.take(s.account, "vehicle-id", L.vehicleIdPerDay[t.tier])) throw new HttpError(429, "daily_limit");
+      return { vehicleId: vehicleId(config.vinKey, vin), checkDigit: checkDigit(vin) };
+    },
+
+    "POST /api/files": async ({ req, body }) => {
+      if (!body || typeof body.purpose !== "string" || typeof body.data !== "string") throw new HttpError(400, "bad_request", { problem: "fields" });
+      const bytes = Buffer.from(body.data, "base64");
+      if (bytes.toString("base64") !== body.data.replace(/\s/g, "")) throw new HttpError(400, "bad_request", { problem: "base64" });
+      const checked = checkPayload(body.purpose, bytes);
+      if (!checked.ok) throw new HttpError(400, "bad_payload", { problem: checked.problem });
+      const contentHash = ethers.keccak256(bytes);
+
+      let who, tier;
+      if (body.operator) {
+        const o = body.operator;
+        if (!o || !ethers.isAddress(o.register) || !ethers.isAddress(o.key) || !/^[0-9a-f]{16,64}$/.test(String(o.nonce)) || typeof o.validUntil !== "string") throw new HttpError(400, "bad_request", { problem: "operator" });
+        const until = Date.parse(o.validUntil);
+        if (!(until > Date.now()) || until - Date.now() > 3600000) throw new HttpError(400, "bad_request", { problem: "validUntil" });
+        if (usedUploadNonces.has(o.nonce)) throw new HttpError(409, "used");
+        const msg = uploadMessage({ domain: config.domain, register: o.register, contentHash, nonce: o.nonce, validUntil: o.validUntil });
+        let signer;
+        try { signer = ethers.verifyMessage(msg, o.signature); } catch { throw new HttpError(401, "bad_signature"); }
+        if (signer !== ethers.getAddress(o.key)) throw new HttpError(401, "bad_signature");
+        const op = await chain.operatorOf(o.register, signer);
+        if (!op.ok) throw new HttpError(403, op.problem);
+        usedUploadNonces.set(o.nonce, until);
+        who = ethers.getAddress(o.register); tier = "operator";
+      } else {
+        const s = sessionOf(req);
+        who = s.account; tier = (await tierOf(s)).tier;
+      }
+      if (!minute(`upload:${who}`, 30)) throw new HttpError(429, "rate_limited");
+      if (!daily.take(who, "uploads", L.uploadsPerDay[tier])) throw new HttpError(429, "daily_limit");
+      if (!daily.take(who, "bytes", L.uploadBytesPerDay[tier], bytes.length)) throw new HttpError(429, "daily_limit", { problem: "bytes" });
+      let cid;
+      try { cid = await ipfsAdd(bytes, body.purpose === "data" ? "cartrace.json" : "cartrace.bin"); } catch (e) { log.error("ipfs:", e.message); throw new HttpError(502, "storage_unavailable"); }
+      ledger.append({ cid, purpose: body.purpose, by: who, tier, bytes: bytes.length });
+      return { cid, uri: `ipfs://${cid}`, keccak256: contentHash, size: bytes.length };
+    },
+  };
+
+  function handler(req, res) {
+    const cookies = [];
+    const send = (status, obj) => {
+      const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+      if (cookies.length) headers["set-cookie"] = cookies;
+      res.writeHead(status, headers);
+      res.end(JSON.stringify(obj));
+    };
+    const url = new URL(req.url, "http://x");
+    const route = routes[`${req.method} ${url.pathname}`];
+    if (!route) return send(404, { error: "not_found" });
+    const ip = String(req.headers["x-real-ip"] || req.socket.remoteAddress);
+    if (!minute(`ip:${ip}`, L.perIpPerMinute) && url.pathname !== "/api/health") return send(429, { error: "rate_limited" });
+
+    const run = async (body) => {
+      try {
+        send(200, await route({ req, body, ip, setCookie: (c) => cookies.push(c) }));
+      } catch (e) {
+        if (e instanceof HttpError) return send(e.status, { error: e.code, ...e.extra });
+        log.error(`${url.pathname}:`, e.message);
+        send(500, { error: "internal" });
+      }
+    };
+    if (req.method === "GET") return run(null);
+
+    if (!String(req.headers["content-type"] || "").startsWith("application/json") || req.headers["x-cartrace"] !== "1") return send(400, { error: "bad_request", problem: "headers" });
+    if (req.headers.origin && req.headers.origin !== config.origin) return send(403, { error: "origin" });
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > MAX_BODY) { send(413, { error: "too_large" }); req.destroy(); } else chunks.push(c);
+    });
+    req.on("end", () => {
+      if (res.writableEnded) return;
+      let body;
+      try { body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch { return send(400, { error: "bad_request", problem: "json" }); }
+      run(body);
+    });
+  }
+
+  return { handler, server: () => http.createServer(handler) };
+}
+
+module.exports = { createApp, uploadMessage, HttpError };

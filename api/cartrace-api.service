@@ -1,0 +1,24 @@
+# /etc/systemd/system/cartrace-api.service
+[Unit]
+Description=CarTrace API (/api/)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+User=cartrace-api
+Group=cartrace-api
+WorkingDirectory=/var/www/mycarbook-service/api
+Environment=CARTRACE_API_CONFIG=/etc/cartrace-api/config.json
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/cartrace-api
+
+[Install]
+WantedBy=multi-user.target
