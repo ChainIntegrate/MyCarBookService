@@ -1,0 +1,18 @@
+{
+  "name": "cartrace-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CarTrace's relayer (/relay/): sends the operations businesses sign for their registers and pays the gas on LUKSO with its own key.",
+  "main": "relay.js",
+  "scripts": {
+    "start": "node relay.js serve --config /etc/cartrace-relay/config.json"
+  },
+  "dependencies": {
+    "ethers": "6.17.0",
+    "nodemailer": "10.5.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "SEE LICENSE IN ../LICENSE"
+}

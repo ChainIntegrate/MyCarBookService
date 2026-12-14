@@ -1,0 +1,32 @@
+# /etc/systemd/system/cartrace-relay.service: CarTrace's relayer. Install: see relay/README.md.
+[Unit]
+Description=CarTrace relayer (/relay/, LUKSO)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cartrace-relay
+Group=cartrace-relay
+WorkingDirectory=/var/www/mycarbook-service/relay
+# SMTP settings: the same values as the other ChainIntegrate services, in a file only this user reads.
+EnvironmentFile=-/etc/cartrace-relay/smtp.env
+ExecStart=/usr/bin/env node relay.js serve --config /etc/cartrace-relay/config.json
+Restart=on-failure
+RestartSec=5
+# The journal: /var/lib/cartrace-relay, made and owned by systemd for this user, the only place it writes.
+StateDirectory=cartrace-relay
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
