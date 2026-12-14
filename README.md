@@ -95,7 +95,7 @@ operator page; the ChainIntegrate Account extension never signs ChainIntegrate's
 | Path | What it is | Status |
 |---|---|---|
 | `/api/` | Backend (`api/`): sign-in session for ChainIntegrate Accounts (checked with the account service), the VIN's anonymous code, encrypted uploads to ChainIntegrate's node, the 10-car limit; businesses (administrator of an active register) and their staff phones (`docs/DESIGN.md` §7) | done: `api/README.md`; tests `test/api/`. Needs the extension catalog's entry (sign-in statement) before the pages can use it |
-| `/relay/` | Relayer of the business registers: simulates, limits per register and per day, refuses ended registers | next |
+| `/relay/` | Relayer of the business registers (`relay/`, its own key): records, record keys, certified cars, staff phones, handovers; simulates, limits per register and per day, refuses ended registers, handover and low-balance e-mails | done: `relay/README.md`; tests `test/relay/` |
 | ChainIntegrate Account app (Android) | The extension on the phone, for owners; in up-onboarding, its own track | later |
 | Extension catalog | CarTrace's entry in up-onboarding's `shared/catalog.js` (site, sign-in statement, operations in plain words) | next |
 
@@ -111,6 +111,7 @@ operator page; the ChainIntegrate Account extension never signs ChainIntegrate's
 ├── site/                     — CarTrace's public site: src/ (pages), strings.js (IT/EN words),
 │                               www/ (built by scripts/build-site.js, served by nginx), og/ (sharing image)
 ├── tools/nginx/              — cartrace.chainintegrate.it site file
+├── relay/                    — CarTrace's /relay/ (businesses' signed operations, own key): relay/README.md
 ├── api/                      — CarTrace's /api/ (sessions, VIN code, encrypted uploads): api/README.md
 ├── backend/
 │   ├── server.js             — start-up; logic in lib/ (app, auth, files, schema)
