@@ -15,6 +15,9 @@ function loadConfig(file = process.env.CARTRACE_API_CONFIG || path.join(__dirnam
     if (v.length < min) throw new Error(`config: ${what} (${p}) is shorter than ${min} characters`);
     return v;
   };
+  // rpcFile: a file holding the URL of ChainIntegrate's node (https://rpc.chainintegrate.it/rpc/<key>: the key is
+  // CarTrace's own, so it stays out of the configuration and of every page); else "rpc".
+  if (c.rpcFile) c.rpc = secret(c.rpcFile, "rpcFile", 8);
   for (const k of ["rpc", "chainId", "factory", "vehicleRegistry", "ipfsApi", "vinKeyFile", "sessionKeyFile", "accountCheck", "dataDir"]) {
     if (c[k] === undefined) throw new Error(`config: ${k} is missing`);
   }
@@ -32,6 +35,7 @@ function loadConfig(file = process.env.CARTRACE_API_CONFIG || path.join(__dirnam
     dataDir: abs(c.dataDir),
     limits: {
       perIpPerMinute: 30,
+      rpcPerIpPerMinute: 120, // /api/rpc, the operator page's readings
       carLimit: 10, // private owners (docs/DESIGN.md §11.4)
       vehicleIdPerDay: { owner: 20, business: 500 },
       uploadsPerDay: { owner: 60, business: 1000, operator: 500 },

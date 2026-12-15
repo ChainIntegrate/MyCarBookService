@@ -59,10 +59,11 @@ describe("CarTrace /api/", function () {
 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cartrace-api-"));
     const pinned = [];
+    const upstream = [];
     const accounts = new Set([await ownerUp.getAddress(), await bizUp.getAddress()]);
     let accountServiceUp = true;
     const config = {
-      chainId: Number(chainId), origin: ORIGIN, domain: "cartrace.chainintegrate.it",
+      chainId: Number(chainId), origin: ORIGIN, rpc: "https://rpc.chainintegrate.it/rpc/SECRET", domain: "cartrace.chainintegrate.it",
       vinKey: Buffer.alloc(32, 7), sessionKey: "s".repeat(40), dataDir: dir,
       limits: { perIpPerMinute: 1000, carLimit: 1, vehicleIdPerDay: { owner: 3, business: 50 }, uploadsPerDay: { owner: 4, business: 50, operator: 50 }, uploadBytesPerDay: { owner: 5e6, business: 1e8, operator: 1e8 } },
     };
@@ -73,6 +74,8 @@ describe("CarTrace /api/", function () {
       ipfsAdd: async (bytes) => { pinned.push(bytes); return "Qm" + String(pinned.length).padStart(44, "0"); },
       ledger: { append: (e) => fs.appendFileSync(path.join(dir, "pins.jsonl"), JSON.stringify(e) + "\n") },
       log: { error() {} },
+      // The node behind /api/rpc: answers with what it was asked, and records the URL used.
+      fetchImpl: async (url, init) => { upstream.push({ url, body: JSON.parse(init.body) }); const b = JSON.parse(init.body); return { json: async () => (b.method === "eth_call" ? { jsonrpc: "2.0", id: 1, error: { code: 3, message: "execution reverted", data: "0x1234" } } : { jsonrpc: "2.0", id: 1, result: "0x2a" }) }; },
     });
     const server = app.server().listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
@@ -89,7 +92,7 @@ describe("CarTrace /api/", function () {
       const ch = await call("POST", "/api/session/challenge", { address: await up.getAddress() });
       return call("POST", "/api/session", { message: ch.body.message, ticket: ch.body.ticket, signature: await key.signMessage(ch.body.message) });
     }
-    ctx = { server, call, signIn, ownerUp, bizUp, strangerUp, ownerKey, accessKey, bizKey, bizAccess, staff, strangerKey, register, regAddr, factory, pinned, dir, config, setAccountService: (up) => { accountServiceUp = up; } };
+    ctx = { upstream, server, call, signIn, ownerUp, bizUp, strangerUp, ownerKey, accessKey, bizKey, bizAccess, staff, strangerKey, register, regAddr, factory, pinned, dir, config, setAccountService: (up) => { accountServiceUp = up; } };
   });
 
   after(() => ctx && ctx.server.close());
@@ -258,6 +261,56 @@ describe("CarTrace /api/", function () {
       const me = await ctx.call("GET", "/api/me", null, { cookie: ctx.bizCookie });
       expect(me.body.carLimit).to.equal(1);
       expect(me.body.registers[0].active).to.equal(false);
+    });
+  });
+
+  describe("reading the network (/api/rpc)", () => {
+    it("forwards a reading to ChainIntegrate's node, whose URL never leaves the server", async () => {
+      const r = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 7, method: "eth_chainId", params: [] });
+      expect(r.body).to.deep.equal({ jsonrpc: "2.0", id: 7, result: "0x2a" });
+      expect(ctx.upstream.at(-1).url).to.equal("https://rpc.chainintegrate.it/rpc/SECRET");
+      expect(JSON.stringify(r.body)).to.not.include("SECRET");
+      const e = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 8, method: "eth_call", params: [{ to: ethers.ZeroAddress, data: "0x" }, "latest"] });
+      expect(e.body.error).to.deep.equal({ code: 3, message: "execution reverted", data: "0x1234" });
+    });
+    it("refuses writing, batches, wide log ranges and requests without the API's header", async () => {
+      let r = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 1, method: "eth_sendRawTransaction", params: ["0x00"] });
+      expect([r.status, r.body.problem]).to.deep.equal([400, "rpc_method"]);
+      r = await ctx.call("POST", "/api/rpc", [{ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }]);
+      expect(r.status).to.equal(400);
+      r = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [{ address: ethers.ZeroAddress, fromBlock: "0x0", toBlock: "0x186a1" }] });
+      expect(r.body.problem).to.equal("rpc_logs_range");
+      r = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [{ fromBlock: "0x0", toBlock: "0x10" }] });
+      expect(r.body.problem).to.equal("rpc_logs_range");
+      r = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }, { headers: { "x-cartrace": "0" } });
+      expect(r.body.problem).to.equal("headers");
+    });
+  });
+
+  describe("the node's key", () => {
+    it("never appears in an answer or in the log when the node fails", async () => {
+      const rpc = "https://rpc.chainintegrate.it/rpc/NODEKEY0123456789";
+      const logs = [];
+      const failing = async () => { throw new Error(`server response 403 Forbidden (request={  }, info={ "requestUrl": "${rpc}" })`); };
+      const app = createApp({
+        config: { ...ctx.config, rpc },
+        chain: { isValidSignature: failing, isAdministrator: failing, carsOf: failing, registersOf: failing, operatorOf: failing },
+        isAccount: async () => true, ipfsAdd: failing, ledger: { append() {} },
+        log: { error: (...a) => logs.push(a.join(" ")) },
+        fetchImpl: failing,
+      });
+      const server = app.server().listen(0, "127.0.0.1");
+      await new Promise((r) => server.once("listening", r));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const h = { "content-type": "application/json", "x-cartrace": "1", cookie: ctx.ownerCookie };
+      const answers = [];
+      for (const [route, body] of [["/api/me", null], ["/api/rpc", { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }], ["/api/files", { purpose: "data", data: envelope().toString("base64") }]]) {
+        const res = await fetch(base + route, body ? { method: "POST", headers: h, body: JSON.stringify(body) } : { headers: h });
+        answers.push(res.status + " " + (await res.text()));
+      }
+      server.close();
+      expect(logs.join("\n")).to.include("<node>");
+      expect(answers.join("\n") + logs.join("\n")).to.not.include("NODEKEY0123456789");
     });
   });
 });

@@ -18,6 +18,7 @@ const { Wallet, JsonRpcProvider, Contract, AbiCoder, getAddress, isAddress, kecc
 
 const REGISTRY_ABI = require("./abi/ServiceRegistry.json");
 const FACTORY_ABI = require("./abi/ServiceRegistryFactory.json");
+const { redactor } = require("./redact");
 
 // What may be sent, with the position of the signature (always last) and of the signer when there is one.
 // setDataSigned is left out until the business area's data keys are fixed (then: a closed list of keys).
@@ -85,7 +86,10 @@ function loadKey(file) {
  * when `to` is missing), or is null without SMTP settings.
  */
 function createRelayer({ provider, wallet, config, sendMail = null, logger = null }) {
-  if (logger) log = logger;
+  // Nothing logged or answered may carry the node's URL and key (ethers writes the request URL into its errors).
+  const hide = redactor(config.rpc);
+  const baseLog = logger || ((...a) => console.log(new Date().toISOString(), ...a));
+  log = (...a) => baseLog(...a.map(hide));
   const limits = { ...DEFAULT_LIMITS, ...(config.limits || {}) };
   const allowedOrigins = config.allowedOrigins || [];
   const factory = new Contract(config.factory, FACTORY_ABI, provider);
@@ -180,7 +184,7 @@ function createRelayer({ provider, wallet, config, sendMail = null, logger = nul
       const parsed = iface.parseError(data);
       if (parsed) return { error: parsed.name, args: parsed.args.map(String) };
     } catch { /* not a register's error */ }
-    return { error: e && (e.shortMessage || e.message) ? String(e.shortMessage || e.message) : "reverted" };
+    return { error: e && (e.shortMessage || e.message) ? hide(String(e.shortMessage || e.message)).slice(0, 300) : "reverted" };
   }
 
   // --- sending: simulated first, then one transaction at a time ---
@@ -391,7 +395,7 @@ function createRelayer({ provider, wallet, config, sendMail = null, logger = nul
     } catch (e) {
       if (e instanceof Refused) {
         log(`refused (${e.status}): ${e.message}`);
-        return send(e.status, { error: e.message, ...(e.extra ? { detail: e.extra } : {}) });
+        return send(e.status, { error: hide(e.message), ...(e.extra ? { detail: e.extra } : {}) });
       }
       log(`error: ${e.stack || e.message}`);
       send(500, { error: "internal error" });
@@ -402,12 +406,17 @@ function createRelayer({ provider, wallet, config, sendMail = null, logger = nul
   if (toResume.length) log(`journal: taking up ${toResume.length} operation(s) left pending`);
   const resumed = Promise.all(toResume.map((h) => follow(h).catch((e) => log(`resume ${h}: ${e.message}`))));
 
-  return { server, info, checkBalance, resumed, watchHandovers };
+  /** The handover watch as the service runs it every minute: an error is logged (without the node's key), never thrown. */
+  const watch = () => watchHandovers().catch((e) => log(`handover watch: ${e.shortMessage || e.message}`));
+
+  return { server, info, checkBalance, resumed, watchHandovers, watch };
 }
 
 // ------------------------------------------------------------------------------------------------
 // Command line
 // ------------------------------------------------------------------------------------------------
+
+let startHide = (s) => s; // the start's errors, once the configuration is read
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
@@ -423,6 +432,7 @@ async function main() {
   if (cmd === "serve") {
     const i = rest.indexOf("--config");
     const config = loadConfig(i >= 0 ? rest[i + 1] : "/etc/cartrace-relay/config.json");
+    startHide = redactor(config.rpc);
     const provider = new JsonRpcProvider(config.rpc, Number(config.chainId), { staticNetwork: true });
     const chainId = Number(await provider.send("eth_chainId", []));
     if (chainId !== Number(config.chainId)) throw new Error(`the RPC is on chain ${chainId}, not ${config.chainId}`);
@@ -438,9 +448,8 @@ async function main() {
     log(`relayer ${i0.relayer} on chain ${i0.chainId}, balance ${i0.balance} LYX, factory ${i0.factory}, mail ${i0.mail ? "on" : "OFF (no SMTP settings)"}`);
     log(`listening on http://${config.listen.host}:${config.listen.port}`);
     relayer.checkBalance().catch(() => {});
-    const watch = () => relayer.watchHandovers().catch((e) => log(`handover watch: ${e.shortMessage || e.message}`));
-    watch();
-    setInterval(watch, Number(config.watchEveryMs || 60000));
+    relayer.watch();
+    setInterval(relayer.watch, Number(config.watchEveryMs || 60000));
     return;
   }
   console.log("usage: node relay.js new-key <file> | serve --config <file>");
@@ -448,7 +457,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch((e) => {
-    console.error("Error: " + (e.shortMessage || e.message));
+    console.error("Error: " + startHide(String(e.shortMessage || e.message)));
     process.exit(1);
   });
 }

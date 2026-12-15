@@ -10,7 +10,7 @@
 // Nothing here is secret: the page reads public data and asks the wallet to sign; the contracts refuse
 // anyone but their owner.
 
-const { JsonRpcProvider, Contract, Interface, getAddress, isAddress, hexlify, keccak256, randomBytes, toUtf8String, id } = require("ethers");
+const { JsonRpcProvider, FetchRequest, Contract, Interface, getAddress, isAddress, hexlify, keccak256, randomBytes, toUtf8String, id } = require("ethers");
 const L = require("./lsp");
 const CONFIG = require("./config.json");
 
@@ -218,9 +218,18 @@ const T = {
   },
 };
 
+// Readings go through CarTrace's /api/rpc (ChainIntegrate's node, whose key stays on the server): one call per
+// request, with the header /api/ asks of every POST.
+function readProvider() {
+  const url = /^https?:/.test(CONFIG.rpc) ? CONFIG.rpc : new URL(CONFIG.rpc, location.origin).href;
+  const req = new FetchRequest(url);
+  req.setHeader("x-cartrace", "1");
+  return new JsonRpcProvider(req, Number(CONFIG.chainId), { staticNetwork: true, batchMaxCount: 1 });
+}
+
 const st = {
   lang: (() => { try { return localStorage.getItem("cartrace.ops.lang") || "it"; } catch { return "it"; } })(),
-  provider: new JsonRpcProvider(CONFIG.rpc, Number(CONFIG.chainId), { staticNetwork: true }),
+  provider: readProvider(),
   wallets: [],
   wallet: null,
   account: null,
@@ -336,7 +345,12 @@ async function load() {
   }
 
   // Factories: every FactorySet event since the deployment, then the current state of each.
-  const logs = await v.queryFilter(v.filters.FactorySet(), Number(CONFIG.deployBlock || 0));
+  // In steps of 50,000 blocks: /api/rpc reads logs over at most 100,000 blocks at a time.
+  const logs = [];
+  const latest = await st.provider.getBlockNumber();
+  for (let from = Number(CONFIG.deployBlock || 0); from <= latest; from += 50000) {
+    logs.push(...(await v.queryFilter(v.filters.FactorySet(), from, Math.min(from + 49999, latest))));
+  }
   const seen = [...new Set([getAddress(CONFIG.factory), ...logs.map((l) => getAddress(l.args.factory))])];
   const factories = await Promise.all(seen.map(async (a) => ({ address: a, enabled: await v.isFactory(a) })));
 

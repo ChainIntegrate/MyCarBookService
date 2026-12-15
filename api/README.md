@@ -27,6 +27,7 @@ contracts on a local chain.
 | `GET /api/me` | `{ account, administrator, cars, carLimit, registers: [{ address, name, role, active, activeUntil }] }` |
 | `POST /api/vehicle-id { vin }` | `{ vehicleId, checkDigit }`: `HMAC-SHA256(vinKey, "cartrace:vehicle:v1:" + VIN)`, the VIN normalized (upper case, no spaces or dashes, 17 characters, no I/O/Q); `checkDigit` `"ok"` or `"mismatch"` (only a warning: European VINs often have none). The VIN is never logged or stored |
 | `POST /api/files { purpose, data }` | stores on ChainIntegrate's IPFS node (pinned) and answers `{ cid, uri, keccak256, size }`. `data` in base64. `purpose: "data"`: an encrypted JSON envelope, exactly `{ v: 1, alg: "A256GCM", iv, ct, kid? }` (base64url), at most 64 KB; `"file"`: an encrypted photo or document, `CTF1` + 12-byte IV + ciphertext, at most 5 MB. Anything in clear is refused. Each pin in `pins.jsonl` (CID, purpose, account or register, size) |
+| `POST /api/rpc { jsonrpc, id, method, params }` | reading the network for the site's pages (the operator page today): ChainIntegrate's node, whose URL and key stay on the server. Reading methods only, one call per request (no batches), logs of one address over at most 100,000 blocks, 120 per minute per IP |
 | `POST /api/files { purpose, data, operator }` | the same for a staff phone, without a session: `operator: { register, key, nonce, validUntil, signature }`, a personal_sign of the message below by an operator key of an active register; valid at most an hour, each nonce once |
 
 The staff phone's message (`uploadMessage` in `lib/app.js`):
@@ -51,9 +52,18 @@ In `/etc/cartrace-api/`, readable by the service only:
 
 | File | What | If lost |
 |---|---|---|
+| `rpc-url` | the URL of ChainIntegrate's node with CarTrace API's own key (`https://rpc.chainintegrate.it/rpc/<key>`) | a new key from the node |
 | `vin-key` | 32 bytes in hex: the VIN codes' key | **critical**: no VIN finds its history again. Keep a copy off the server (password manager) |
 | `session-key` | sessions' and tickets' key | everyone signs in again |
 | `account-check-key` | CarTrace's key for the account service (the same line is in its `project-keys`) | a new one in both places |
+
+## Keys never leave the server
+
+- In files under `/etc/cartrace-api/`, readable by root and the service only; never in the repository, the configuration
+  or a page (the operator page reads through `/api/rpc`).
+- ethers writes the node's URL, key included, into its errors: everything the service logs goes through
+  `lib/redact.js` first (the URL and the key become `<node>`); answers never carry an error's text. Tested.
+- At installation the key is typed with `read -s`: not shown, not kept in the shell's history, never on a command line.
 
 ## Installation on the server
 
@@ -62,6 +72,7 @@ sudo useradd --system --no-create-home --shell /usr/sbin/nologin cartrace-api
 sudo install -d -m 750 -o root -g cartrace-api /etc/cartrace-api
 sudo install -d -m 700 -o cartrace-api -g cartrace-api /var/lib/cartrace-api
 for f in vin-key session-key account-check-key; do openssl rand -hex 32 | sudo install -m 640 -o root -g cartrace-api /dev/stdin /etc/cartrace-api/$f; done
+read -rs -p "Node key for cartrace-api: " K; echo; printf 'https://rpc.chainintegrate.it/rpc/%s\n' "$K" | sudo install -m 640 -o root -g cartrace-api /dev/stdin /etc/cartrace-api/rpc-url; unset K
 sudo cp /var/www/mycarbook-service/api/config.example.json /etc/cartrace-api/config.json
 cd /var/www/mycarbook-service/api && npm ci --omit=dev
 sudo cp cartrace-api.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cartrace-api
