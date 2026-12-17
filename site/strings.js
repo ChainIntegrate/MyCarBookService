@@ -20,6 +20,7 @@ const words = {
     navBusiness: "Aziende",
     navApp: "App",
     navCta: "Richiedi un invito",
+    navLogin: "Entra",
 
     heroEyebrow: "Su invito · Un servizio ChainIntegrate",
     heroTitle: "La storia della tua auto,<br><span class=\"grad\">che nessuno può riscrivere.</span>",
@@ -170,6 +171,7 @@ const words = {
     navBusiness: "Businesses",
     navApp: "App",
     navCta: "Request an invite",
+    navLogin: "Sign in",
 
     heroEyebrow: "By invitation · A ChainIntegrate service",
     heroTitle: "Your car's story,<br><span class=\"grad\">that nobody can rewrite.</span>",

@@ -8,7 +8,8 @@
 const fs = require("fs");
 const path = require("path");
 const strings = require("../site/strings.js");
-const { buildOperator, configFromDeployment } = require("./lib-build-operator");
+const { buildOperator, buildApp, configFromDeployment } = require("./lib-build-operator");
+const appWords = require("../site/app/strings.js");
 
 const SRC = path.join(__dirname, "..", "site", "src");
 const OUT = path.join(__dirname, "..", "site", "www");
@@ -38,8 +39,21 @@ function check(file, text) {
   }
 }
 
-// ChainIntegrate's own pages (not linked, not indexed): they may name the technology.
-const INTERNAL = new Set(["operator.html", "assets/operator.js", "assets/ops.css"]);
+// ChainIntegrate's own pages (not linked, not indexed): they may name the technology. The owners' space's bundle
+// (assets/app.js) holds libraries' code, not words a client reads: its words (site/app/strings.js) are checked below.
+const INTERNAL = new Set(["operator.html", "assets/operator.js", "assets/ops.css", "assets/app.js"]);
+
+/** Every word of the owners' space, the functions called with sample values. */
+function appTexts() {
+  const out = [];
+  const walkWords = (v) => {
+    if (typeof v === "string") out.push(v);
+    else if (typeof v === "function") out.push(String(v(3, 10)));
+    else if (v && typeof v === "object") Object.values(v).forEach(walkWords);
+  };
+  walkWords(appWords);
+  return out.join("\n");
+}
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -58,10 +72,10 @@ for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".html"))) {
   }
 }
 
-const origins = await buildOperator({
-  config: configFromDeployment(path.join(__dirname, "..", "deployments", "luksoMainnet.json")),
-  outDir: OUT,
-});
+const deployment = configFromDeployment(path.join(__dirname, "..", "deployments", "luksoMainnet.json"));
+const origins = await buildOperator({ config: deployment, outDir: OUT });
+await buildApp({ config: { rpc: deployment.rpc, chainId: deployment.chainId, vehicleRegistry: deployment.vehicleRegistry, deployBlock: deployment.deployBlock, ipfsGateway: deployment.ipfsGateway }, outDir: OUT });
+check(path.join(OUT, "app", "strings"), appTexts());
 
 for (const file of walk(OUT)) {
   const rel = path.relative(OUT, file).split(path.sep).join("/");
@@ -69,7 +83,7 @@ for (const file of walk(OUT)) {
   if (/\.(html|js|css|svg|txt|json)$/.test(file)) check(file, fs.readFileSync(file, "utf8"));
   check(file, rel);
 }
-console.log(`site/www built: ${Object.keys(strings).join(", ")}; no forbidden words; operator page (RPC ${origins.rpc}, IPFS ${origins.ipfs})`);
+console.log(`site/www built: ${Object.keys(strings).join(", ")}; no forbidden words; operator page (RPC ${origins.rpc}, IPFS ${origins.ipfs}); owners' space`);
 })().catch((e) => {
   console.error(e.message || e);
   process.exit(1);

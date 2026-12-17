@@ -44,4 +44,41 @@ async function buildOperator({ config, outDir }) {
   return { rpc: config.rpc, ipfs: new URL(config.ipfsGateway || "https://ipfs.chainintegrate.it").origin };
 }
 
-module.exports = { buildOperator, configFromDeployment };
+/**
+ * The owners' space (site/app): site/app/app.js with ethers, site/lib/crypto.js and its configuration (the vehicle
+ * registry, its first block, the reading service and the files' gateway) into <outDir>/assets/app.js, and
+ * site/app/index.html into <outDir>/app/index.html.
+ */
+async function buildApp({ config, outDir }) {
+  for (const k of ["rpc", "chainId", "vehicleRegistry"]) if (config[k] === undefined) throw new Error(`app config: ${k} missing`);
+  const APP = path.join(__dirname, "..", "site", "app");
+  fs.mkdirSync(path.join(outDir, "assets"), { recursive: true });
+  fs.mkdirSync(path.join(outDir, "app"), { recursive: true });
+  await esbuild.build({
+    entryPoints: [path.join(APP, "app.js")],
+    bundle: true,
+    minify: true,
+    format: "iife",
+    target: ["chrome110", "firefox110", "safari16"],
+    outfile: path.join(outDir, "assets", "app.js"),
+    legalComments: "none",
+    logLevel: "warning",
+    plugins: [{
+      // ethers' build for browsers holds the English word list only; the recovery code is Italian or English.
+      name: "all-word-lists",
+      setup(b) {
+        b.onResolve({ filter: /^\.\/wordlists(-browser)?\.js$/ }, (args) =>
+          /[\\/]ethers[\\/]lib\.(esm|commonjs)[\\/]wordlists$/.test(args.resolveDir) ? { path: path.join(args.resolveDir, "wordlists.js") } : undefined);
+      },
+    }, {
+      name: "app-config",
+      setup(b) {
+        b.onResolve({ filter: /^\.\/config\.json$/ }, () => ({ path: "config", namespace: "app-config" }));
+        b.onLoad({ filter: /.*/, namespace: "app-config" }, () => ({ contents: JSON.stringify(config), loader: "json" }));
+      },
+    }],
+  });
+  fs.copyFileSync(path.join(APP, "index.html"), path.join(outDir, "app", "index.html"));
+}
+
+module.exports = { buildOperator, buildApp, configFromDeployment };

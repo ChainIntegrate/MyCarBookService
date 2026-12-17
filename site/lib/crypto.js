@@ -64,15 +64,20 @@ async function keyId(publicKeyB64) {
   return [...h.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function wordlist(lang) {
+  const w = wordlists[lang];
+  if (!w) throw new Error(`word list ${lang} missing`); // never a silent fall back to another language
+  return w;
+}
 function recoveryWords(entropy, lang) {
-  return Mnemonic.fromEntropy(entropy, null, wordlists[lang]).phrase;
+  return Mnemonic.fromEntropy(entropy, null, wordlist(lang)).phrase;
 }
 /** 24 words of either list → the 32 bytes, or null. Spaces, case and accents are forgiven. */
 function recoveryEntropy(words) {
   const phrase = String(words || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/).join(" ");
   for (const lang of ["it", "en"]) {
     try {
-      const m = Mnemonic.fromPhrase(phrase, null, wordlists[lang]);
+      const m = Mnemonic.fromPhrase(phrase, null, wordlist(lang));
       const e = getBytes(m.entropy);
       if (e.length === 32) return { entropy: e, lang };
     } catch { /* not this list */ }
