@@ -1,5 +1,14 @@
 # MyCarBook — data inventory and reduction proposal
 
+> **CarTrace** (this repository's new service) has its own privacy notice and terms of service, published at
+> `cartrace.chainintegrate.it/privacy.html` and `/termini.html` from `site/legal.js` (17 December 2026). They describe
+> what the service does by design (`docs/DESIGN.md` §4–§5, §9): the VIN never published, contents encrypted on the
+> device, what the public record shows, retention, rights and the limits of erasure. When the processing changes,
+> `site/legal.js`, its date and this document change together. Before real data: a legal review of roles (business as
+> controller, ChainIntegrate as processor) and a data protection impact assessment (`docs/DESIGN.md` §9).
+>
+> What follows describes the historical MyCarBook V2.
+
 Reference: audit findings MCB-05 / MCB-06 ([AUDIT.md](AUDIT.md)). State of the code after the fixes
 of 16 November 2026; the MyCarBookV2 contract is unchanged. This document describes **V2**; the new
 version's data model is in `docs/DESIGN.md`.
