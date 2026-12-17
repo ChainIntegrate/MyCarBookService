@@ -9,7 +9,7 @@
     "deploy:testnet": "hardhat run --network luksoTestnet scripts/deploy-service.js",
     "deploy:mainnet": "hardhat run --network luksoMainnet scripts/deploy-service.js",
     "build:site": "node scripts/build-site.js",
-    "test:site": "hardhat compile && node test-site/operator.e2e.js"
+    "test:site": "hardhat compile && node test-site/operator.e2e.js && node test-site/app.e2e.js"
   },
   "repository": {
     "type": "git",

@@ -41,15 +41,16 @@ Status: **online**, **next** (the order of the work), **later**.
 ### B. The owners' app (`/app/`, mobile-first, with the ChainIntegrate Account)
 
 Sign-in with the account (a sign-in session, `docs/DESIGN.md` §11.3), then every operation confirmed in
-the account's own window. Private owners: free, up to 10 cars.
+the account's own window. Private owners: free, up to 10 cars. The logbook key (password and 24-word recovery
+code, §5.6) is made at the first visit and opened on each device with the password.
 
 | Page | What it does | Status |
 |---|---|---|
-| Sign-in | Finds the account; opens the session | next |
-| My cars | The cars in the account (up to 10); cars offered to me, to accept | next |
-| Add a car | The VIN becomes an anonymous code through the service; if the car already has a certified record, the app says so and explains how to receive it | next |
-| The car's record | Its story: services signed by businesses, my own entries, sealed mileage, the certified badge; records still locked ("3 services at 2 businesses") and how to unlock them (§5.3) | next |
-| New entry | Fuel, own work, mileage, a photo or a document, encrypted before it is stored | next |
+| Sign-in | Finds the account; opens the session | done (`site/app/`, test `test-site/app.e2e.js`) |
+| My cars | The cars in the account (up to 10); cars offered to me, to accept | done (cars offered to me: with Sell or hand over) |
+| Add a car | The VIN becomes an anonymous code through the service; if the car already has a certified record, the app says so and explains how to receive it | done |
+| The car's record | Its story: services signed by businesses, my own entries, sealed mileage, the certified badge; records still locked ("3 services at 2 businesses") and how to unlock them (§5.3) | done: story with sealed mileage checked, roll-back flagged; certified, replaced, disputed status. Locked records (§5.3): with the business area |
+| New entry | Fuel, own work, mileage, a photo or a document, encrypted before it is stored | done without photos and documents (next) |
 | Sell or hand over | Offer the car to an account; choose which personal entries go with it; cancel the offer | next |
 | Share the story | A share link (whole story, a period, without amounts or documents) for a buyer, an appraiser, an insurer | later |
 | Ask for validation | A dealer or an inspection centre checks the car and records a signed inspection with the mileage sealed: the owner's data, declared until then, is confirmed | later, with the Android app |
