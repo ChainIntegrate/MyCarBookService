@@ -1,0 +1,10 @@
+# /etc/systemd/system/cartrace-api-backup.service: CarTrace API's local backup, run by cartrace-api-backup.timer.
+[Unit]
+Description=CarTrace API local backup (logbook keys, data, secrets)
+
+[Service]
+Type=oneshot
+ExecStart=/var/www/mycarbook-service/api/backup.sh
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true

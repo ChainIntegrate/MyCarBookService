@@ -1,0 +1,11 @@
+# /etc/systemd/system/cartrace-api-backup.timer: every night, and at the next start if the server was off then.
+[Unit]
+Description=CarTrace API local backup, every night
+
+[Timer]
+OnCalendar=*-*-* 03:17
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

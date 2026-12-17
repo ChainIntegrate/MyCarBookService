@@ -81,3 +81,21 @@ sudo cp cartrace-api.service /etc/systemd/system/ && sudo systemctl daemon-reloa
 ```
 
 Then the account service's `project-keys` gets the line `cartrace <the content of account-check-key>`.
+
+## Local backup
+
+`backup.sh`, every night through `cartrace-api-backup.timer` (03:17, and at the next start if the server was off):
+a dated archive of `/var/lib/cartrace-api` (the owners' logbook keys, the list of stored files, the daily counters)
+and `/etc/cartrace-api` (the secrets) in `/var/backups/cartrace-api`, readable by root only, the latest 30 kept. It
+checks that the archive opens and holds the logbook keys. It protects against a deletion or a broken file on this
+server, not against losing the server: the VIN key needs its copy off the server as well.
+
+```bash
+sudo cp /var/www/mycarbook-service/api/cartrace-api-backup.service /var/www/mycarbook-service/api/cartrace-api-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now cartrace-api-backup.timer
+sudo systemctl start cartrace-api-backup.service && sudo journalctl -u cartrace-api-backup -n 2 --no-pager
+```
+
+Restore (the service stopped first): `sudo tar -xzf /var/backups/cartrace-api/cartrace-api-<date>.tar.gz -C /`, then
+`sudo systemctl start cartrace-api`. One owner's key only: extract `var/lib/cartrace-api/keys/<account>.json`.
+
