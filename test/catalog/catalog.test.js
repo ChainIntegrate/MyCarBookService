@@ -2,14 +2,14 @@
 // sign-in that /api/ writes, the registers' typed data, the vehicle registry's calls must be accepted by the
 // extension as released; the administration must not be. The catalog comes from an up-onboarding checkout next
 // to this repository (UPONBOARDING_DIR, default ../up-onboarding), at the release in UPONBOARDING_REF
-// (extension-v0.6.2); without it, these tests are skipped.
+// (extension-v0.6.5); without it, these tests are skipped.
 const { expect } = require("chai");
 const { ethers } = require("ethers");
 const fs = require("fs");
 const path = require("path");
 const S = require("../../api/lib/session");
 
-const UPONBOARDING_REF = "extension-v0.6.2";
+const UPONBOARDING_REF = "extension-v0.6.5";
 const DIR = process.env.UPONBOARDING_DIR || path.join(__dirname, "..", "..", "..", "up-onboarding");
 const FILE = path.join(DIR, "shared", "catalog.js");
 const ORIGIN = "https://cartrace.chainintegrate.it";

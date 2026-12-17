@@ -8,6 +8,10 @@
 //   GET  /api/me                                                -> the account, its cars and limit, its registers
 //   POST /api/vehicle-id         { vin }                        -> { vehicleId, checkDigit }
 //   POST /api/files              { purpose, data }              -> { cid, uri, keccak256, size }
+//   GET  /api/keys                                              -> { record, versions } of the account's logbook key, or 404
+//   POST /api/keys               { record }                     -> stores a version (first, or a new password); the
+//        public key never changes. GET /api/keys/history -> every version. POST /api/keys/public { account } -> the
+//        public key of an account (for a workshop or a seller handing it a key); all with a session
 //   POST /api/rpc                { jsonrpc, id, method, params } -> the node's answer: reading only, one call per
 //        request, logs of one address over at most 100,000 blocks; the site's pages read ChainIntegrate's node
 //        through it, so the node's key never reaches a browser
@@ -25,6 +29,7 @@ const { normalizeVin, checkDigit, vehicleId } = require("./vin");
 const { checkPayload } = require("./payload");
 const { perMinute, Daily } = require("./limits");
 const { redactor } = require("./redact");
+const { checkRecord, createKeyStore } = require("./keys");
 
 const MAX_BODY = 7 * 1024 * 1024 + 1024;
 const RPC_READ = new Set(["eth_chainId", "eth_blockNumber", "eth_call", "eth_estimateGas", "eth_gasPrice", "eth_feeHistory", "eth_maxPriorityFeePerGas",
@@ -55,6 +60,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
   const daily = new Daily(config.dataDir);
   const usedNonces = S.nonceStore();
   const usedUploadNonces = S.nonceStore();
+  const keys = createKeyStore(config.dataDir);
 
   const sessionOf = (req) => {
     const s = S.readCookie(config.sessionKey, req.headers.cookie);
@@ -150,6 +156,32 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
       ledger.append({ cid, purpose: body.purpose, by: who, tier, bytes: bytes.length });
       return { cid, uri: `ipfs://${cid}`, keccak256: contentHash, size: bytes.length };
     },
+  };
+
+  // The owners' logbook keys (docs/DESIGN.md §5.6): stored, never opened.
+  routes["GET /api/keys"] = async ({ req }) => {
+    const s = sessionOf(req);
+    const k = keys.get(s.account);
+    if (!k) throw new HttpError(404, "no_key");
+    return { record: k.current, versions: k.versions };
+  };
+  routes["GET /api/keys/history"] = async ({ req }) => ({ records: keys.history(sessionOf(req).account) });
+  routes["POST /api/keys"] = async ({ req, body }) => {
+    const s = sessionOf(req);
+    const problem = checkRecord(body && body.record);
+    if (problem) throw new HttpError(400, "bad_request", { problem });
+    if (!daily.take(s.account, "keys", 20)) throw new HttpError(429, "daily_limit");
+    try { return { stored: keys.put(s.account, body.record) }; } catch (e) {
+      if (e.code) throw new HttpError(409, e.code);
+      throw e;
+    }
+  };
+  routes["POST /api/keys/public"] = async ({ req, body }) => {
+    sessionOf(req);
+    if (!body || typeof body.account !== "string" || !ethers.isAddress(body.account)) throw new HttpError(400, "bad_request", { problem: "account" });
+    const k = keys.get(body.account);
+    if (!k) throw new HttpError(404, "no_key");
+    return { account: ethers.getAddress(body.account), publicKey: k.current.publicKey };
   };
 
   routes["POST /api/rpc"] = async ({ body, ip }) => {
