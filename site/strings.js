@@ -1,7 +1,9 @@
 // The site's words, in Italian and English (site/src/*.html use them as {{key}}).
 // The site never names the technology underneath: scripts/build-site.js refuses a page with one of its
 // forbidden words. Values may hold simple HTML (<strong>, <em>, <br>, links).
-module.exports = {
+const legal = require("./legal");
+
+const words = {
   it: {
     lang: "it",
     path: "/",
@@ -302,3 +304,7 @@ module.exports = {
     mailBizSubject: "CarTrace activation for my business",
   },
 };
+
+// The privacy notice and terms of service (site/legal.js) share the same keys space.
+for (const lang of Object.keys(words)) Object.assign(words[lang], legal[lang]);
+module.exports = words;
