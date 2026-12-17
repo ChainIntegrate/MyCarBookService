@@ -251,6 +251,52 @@ Data on the chain cannot be deleted; encrypted content becomes unreadable when i
 files are unpinned from ChainIntegrate's node. Whether this satisfies an erasure request is debated:
 the privacy policy says so plainly, and a legal opinion is needed before real use.
 
+### 5.6 The owners' formats (decision of 17 December 2026)
+
+Implemented in `site/lib/crypto.js` (WebCrypto and ethers only: browser, Android WebView and Node alike), tested in
+`test/site/crypto.test.js`. Every format carries a version; a new version is added beside the old one, never in its
+place, because what is stored cannot be rewritten.
+
+**The owner's logbook key.** The account's devices each have their own key and none can derive a common secret, so
+the owner's data has its own key, as a business's register (GasTrace §5):
+- a **P-256 key pair** (ECDH), made on the owner's first device; the public key lets others hand keys to the owner
+  (a workshop's record key, a seller's car key);
+- its private key (PKCS#8) encrypted twice with AES-256-GCM: under a key from the owner's **password** (PBKDF2-SHA256,
+  600,000 iterations, 16-byte salt) and under a key from a **recovery code** of 24 words (32 random bytes as a BIP-39
+  phrase, Italian or English word list; AES key by HKDF-SHA256 from the 32 bytes);
+- the record `{ v: 1, kind: "cartrace-logbook-key", publicKey, created, password: { kdf, iter, salt, iv, ct },
+  recovery: { lang, iv, ct } }` (binary fields base64url) is kept by `/api/keys`: CarTrace's server stores only what
+  it cannot open, keeps every earlier version (a change of password appends one, the public key never changes), and
+  answers the public key to anyone signed in;
+- a new device: the password (or the recovery code) opens the private key; nothing is copied between devices.
+- Lost password and recovery code: the encrypted contents cannot be opened again; the cars and their public story
+  stay.
+
+**The car key.** One AES-256 key per car and **epoch** (`car:1`, `car:2`, …), random, made by the owner's app:
+- the car's details (make, model, trim, year, plate, VIN, registration date, photo's reference…) and every entry are
+  encrypted with it; a new epoch starts when the owner hands the car over **without** their personal entries, so the
+  buyer gets the new epoch's key and not the old one;
+- it reaches its holders wrapped: ECDH-ES with an ephemeral P-256 key against the recipient's public key, HKDF-SHA256
+  (info `cartrace:wrap:v1`, the recipient's key id), AES-256-GCM: `{ kid, epk, iv, ct }` where `kid` is the
+  recipient key's id (the first 8 bytes of SHA-256 of its public key, hex).
+
+**The encrypted file** (`/api/files`, purpose `"data"`): `{ v: 1, alg: "A256GCM", kid, iv, ct, keys? }`: `kid` names
+the key that opens it (`car:<epoch>`), `ct` the AES-256-GCM encryption of the JSON with the file's associated data
+`cartrace:v1:<kid>`, `keys` (only in a car's details) the car key wrapped for its holders (at most 8). Nothing else
+travels in clear; `/api/` refuses any other field.
+
+**On the vehicle registry**: `recordRef`/`entryRef` = `ipfs://<cid>` of the file, `contentHash` = keccak256 of the
+file's bytes, `kmCommitment` = `keccak256(abi.encodePacked(uint256 km, bytes32 salt))` with the salt inside the
+encrypted entry (§4.7).
+
+**Handover**: before `offerTransfer` the seller writes a new version of the car's details (`updateRecord`) whose
+`keys` add the buyer (its public key from `/api/keys`); with "without my entries", a new epoch whose key only the
+buyer and the details hold. After `acceptTransfer` the buyer reads the latest details, opens the key, and writes the
+details again with its own key alone.
+
+Open: the public key is answered by CarTrace's server; a signature of the account binding it (a sign-in-like
+statement in the extension's catalog) would let a page check it without trusting the server.
+
 ## 6. Contracts
 
 On LUKSO (LSP8, LSP4, ERC-1271 for accounts), Solidity 0.8.x, not upgradeable, verified on LUKSO's

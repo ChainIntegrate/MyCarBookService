@@ -313,4 +313,40 @@ describe("CarTrace /api/", function () {
       expect(answers.join("\n") + logs.join("\n")).to.not.include("NODEKEY0123456789");
     });
   });
+
+  describe("logbook keys (/api/keys)", () => {
+    const C = require("../../site/lib/crypto");
+    let rec;
+    before(async () => { rec = (await C.createLogbookKey("password del libretto")).record; });
+    it("stores the owner's record, which it cannot open, and keeps every version", async () => {
+      let r = await ctx.call("GET", "/api/keys", null, { cookie: ctx.ownerCookie });
+      expect([r.status, r.body.error]).to.deep.equal([404, "no_key"]);
+      r = await ctx.call("POST", "/api/keys", { record: rec }, { cookie: ctx.ownerCookie });
+      expect(r.body.stored).to.equal("created");
+      const changed = await C.changePassword(rec, "password del libretto", "un'altra password lunga");
+      r = await ctx.call("POST", "/api/keys", { record: changed }, { cookie: ctx.ownerCookie });
+      expect(r.body.stored).to.equal("updated");
+      r = await ctx.call("GET", "/api/keys", null, { cookie: ctx.ownerCookie });
+      expect(r.body.versions).to.equal(2);
+      await C.unlockWithPassword(r.body.record, "un'altra password lunga");
+      r = await ctx.call("GET", "/api/keys/history", null, { cookie: ctx.ownerCookie });
+      expect(r.body.records).to.have.length(2);
+      await C.unlockWithPassword(r.body.records[0], "password del libretto");
+    });
+    it("refuses a different key, a malformed record and requests without a session", async () => {
+      const other = (await C.createLogbookKey("altra chiave lunga")).record;
+      let r = await ctx.call("POST", "/api/keys", { record: other }, { cookie: ctx.ownerCookie });
+      expect([r.status, r.body.error]).to.deep.equal([409, "public_key_changed"]);
+      r = await ctx.call("POST", "/api/keys", { record: { ...rec, secret: "x" } }, { cookie: ctx.ownerCookie });
+      expect(r.body.problem).to.equal("fields");
+      r = await ctx.call("POST", "/api/keys", { record: rec });
+      expect(r.status).to.equal(401);
+    });
+    it("answers an account's public key to whoever is signed in", async () => {
+      const r = await ctx.call("POST", "/api/keys/public", { account: await ctx.ownerUp.getAddress() }, { cookie: ctx.bizCookie });
+      expect(r.body.publicKey).to.equal(rec.publicKey);
+      const none = await ctx.call("POST", "/api/keys/public", { account: ethers.Wallet.createRandom().address }, { cookie: ctx.bizCookie });
+      expect(none.status).to.equal(404);
+    });
+  });
 });
