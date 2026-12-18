@@ -151,6 +151,7 @@ const words = {
     finalCta2: "Ho già un invito",
 
     footerBy: "a cura di",
+    footerService: "un servizio di",
     mailSubject: "Invito CarTrace",
     mailBizSubject: "Attivazione CarTrace per la mia azienda",
   },
@@ -302,6 +303,7 @@ const words = {
     finalCta2: "I have an invite",
 
     footerBy: "by",
+    footerService: "a service by",
     mailSubject: "CarTrace invitation",
     mailBizSubject: "CarTrace activation for my business",
   },

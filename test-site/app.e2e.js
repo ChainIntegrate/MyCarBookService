@@ -206,6 +206,18 @@ async function main() {
     const tiles = (await page.locator(".tiles").innerText()).replace(/\s+/g, " ");
     assert(tiles.includes("800 km percorsi") && tiles.includes("€ 106,10 spesa totale") && tiles.includes("€ 0,13 costo al km") && tiles.includes("€ 1,68 prezzo medio al litro") && tiles.includes("5,5 l/100 km consumo medio"),
       "statistics: km driven, total spent, cost per km, price per litre, consumption: " + tiles);
+    assert(tiles.includes("km all'anno dall'immatricolazione") && /revisione scaduta: controlla/.test(tiles), "tiles: km per year since registration, the inspection overdue (4 years after March 2021)");
+    const thisYear = String(new Date().getFullYear());
+    const choices = await page.locator("select[name=statsPeriod] option").allInnerTexts();
+    assert(choices[0] === "Ultimi 12 mesi" && choices.includes(thisYear), "the spending's period: last 12 months by default, then the years: " + choices.join(", "));
+    await page.locator("select[name=statsPeriod]").selectOption(thisYear);
+    const yearBars = await page.locator(".chart rect.bar").count();
+    const yearCaption = await page.locator(".chart figcaption").nth(1).innerText();
+    assert(yearBars === 12 && /€ 106,10|€ 56,10/.test(yearCaption), "a chosen year shows its 12 months and its total: " + yearCaption.replace(/\s+/g, " "));
+    await page.locator("select[name=statsPeriod]").selectOption("last12");
+    const vinBox = await page.locator(".details dd").first().boundingBox();
+    assert(vinBox && vinBox.height < 30, "on a phone the VIN stays on one line, under its label");
+    assert(await page.locator("footer a[href='https://www.chainintegrate.it/']").count() === 1 && await page.locator("footer a[href='https://account.chainintegrate.it/']").count() === 1, "the footer: a service by Chain Integrate, the account, privacy, terms, contacts");
     const counts = [await page.locator(".chart polyline.line").count(), await page.locator(".chart rect.bar").count(), await page.locator(".kinds li").count()];
     assert(counts.join() === "1,12,1", "charts: mileage over time, 12 months of spending, spending by kind: " + counts.join());
     // Mistakes are shown, not hidden: a lower reading, a date before the registration.

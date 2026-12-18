@@ -81,6 +81,7 @@ const btn = (label, onclick, cls = "") => h("button", { type: "button", class: c
 const field = (label, attrs, hint) => h("label", {}, label, h("input", attrs), hint ? h("span", { class: "hint" }, hint) : null);
 const say = (text, cls = "err") => { st.msg = { text, cls }; st.busy = null; render(); };
 const busy = (text) => { st.busy = text; render(); };
+const fmtMonth = (d) => new Date(d).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "short", year: "numeric" });
 const fmtDate = (d) => new Date(d).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 async function api(path, body) {
@@ -317,6 +318,7 @@ async function loadCars() {
 }
 
 async function openCar(tokenId) {
+  if (!st.car || st.car.tokenId !== tokenId) st.statsPeriod = "last12";
   busy(t().loading);
   try {
     st.car = await readCar(tokenId, true);
@@ -608,13 +610,13 @@ function chartKm(track) {
 }
 
 /** The last 12 months' spending, as bars. */
-function chartMonths(monthly) {
+function chartMonths(monthly, total) {
   const tx = t();
-  if (!monthly.some((m) => m.cents > 0)) return null;
+  if (!monthly.some((m) => m.cents > 0)) return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartMonths), h("p", { class: "empty" }, tx.noSpending));
   const max = Math.max(...monthly.map((m) => m.cents));
   const bw = (W - 2 * PAD) / monthly.length;
   const names = (i) => new Date(2000, i, 1).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "narrow" });
-  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartMonths),
+  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartMonths, h("b", { class: "fig-total" }, tx.money(total))),
     svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tx.chartMonths },
       svg("line", { x1: PAD, y1: H - PAD, x2: W - PAD, y2: H - PAD, class: "axis" }),
       monthly.map((m, i) => {
@@ -640,20 +642,32 @@ function chartKinds(byKind) {
 
 function viewStats(car) {
   const tx = t();
-  const s = carStats(car.entries);
+  const registered = car.details && car.details.registered;
+  const s = carStats(car.entries, { period: st.statsPeriod || "last12", registered });
+  if (st.statsPeriod && st.statsPeriod !== "last12" && !s.years.includes(st.statsPeriod)) st.statsPeriod = "last12";
   const tiles = [
     s.kmDriven > 0 ? [tx.num(s.kmDriven), tx.kmDriven] : null,
     s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
+    s.kmPerYear ? [tx.num(s.kmPerYear), tx.kmPerYear] : null,
     s.spentTotal > 0 ? [tx.money(s.spentTotal), tx.spentTotal] : null,
     s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
     s.costPerKm ? [tx.money(s.costPerKm), tx.costPerKm] : null,
     s.pricePerLitre ? [tx.money(s.pricePerLitre), tx.pricePerLitre] : null,
     s.consumption ? [`${tx.num(s.consumption, 1)} l/100 km`, tx.consumption] : null,
+    s.nextInspection ? [fmtMonth(s.nextInspection), s.inspectionOverdue ? tx.inspectionOverdue : tx.nextInspection, s.inspectionOverdue ? "warn" : ""] : null,
   ].filter(Boolean);
-  const charts = [chartKm(s.track), chartMonths(s.monthly), chartKinds(s.byKind)].filter(Boolean);
+  // The spending's period: the last 12 months, or a year with spending.
+  const periods = [["last12", tx.last12], ...s.years.map((y) => [y, y])];
+  const period = periods.length > 1 && s.spentTotal > 0
+    ? h("label", { class: "period" }, tx.period, h("select", { name: "statsPeriod", onchange: (e) => { st.statsPeriod = e.target.value; render(); } },
+        periods.map(([v, label]) => h("option", { value: v, selected: (st.statsPeriod || "last12") === v ? true : null }, label))))
+    : null;
+  const charts = [chartKm(s.track), chartMonths(s.monthly, s.spentPeriod), chartKinds(s.byKind)].filter(Boolean);
   return h("section", { class: "stats" },
     h("h3", {}, tx.stats),
-    tiles.length ? h("div", { class: "tiles" }, tiles.map(([n, label]) => h("div", { class: "tile" }, h("b", {}, n), h("span", {}, label)))) : h("p", { class: "empty" }, tx.statsEmpty),
+    tiles.length ? h("div", { class: "tiles" }, tiles.map(([n, label, cls]) => h("div", { class: "tile " + (cls || "") }, h("b", {}, n), h("span", {}, label)))) : h("p", { class: "empty" }, tx.statsEmpty),
+    tiles.some((x) => x[1] === tx.nextInspection || x[1] === tx.inspectionOverdue) ? h("p", { class: "dim small" }, tx.inspectionNote) : null,
+    period,
     charts.length ? h("div", { class: "charts" }, charts) : null);
 }
 
@@ -705,7 +719,15 @@ function render() {
     st.msg ? h("div", { class: "msg " + st.msg.cls, role: "status" }, st.msg.text) : null,
     h("main", {}, (views[st.view] || viewStart)()),
     st.busy ? h("div", { class: "busy", role: "status" }, h("span", { class: "spin" }), st.busy) : null,
-    h("footer", { class: "foot" }, h("a", { href: st.lang === "en" ? "/en/privacy.html" : "/privacy.html" }, tx.privacy), " · ", h("a", { href: st.lang === "en" ? "/en/termini.html" : "/termini.html" }, tx.terms)),
+    h("footer", { class: "foot" },
+      h("p", { class: "foot-by" }, h("span", { class: "logo small" }, "Car", h("b", {}, "Trace")), " · ", tx.serviceBy, " ", h("a", { href: "https://www.chainintegrate.it/", rel: "noopener" }, "Chain Integrate")),
+      h("p", { class: "foot-links" },
+        h("a", { href: st.lang === "en" ? "/en/" : "/" }, tx.site),
+        h("a", { href: "https://account.chainintegrate.it/", rel: "noopener" }, "ChainIntegrate Account"),
+        h("a", { href: st.lang === "en" ? "/en/privacy.html" : "/privacy.html" }, tx.privacy),
+        h("a", { href: st.lang === "en" ? "/en/termini.html" : "/termini.html" }, tx.terms),
+        h("a", { href: "mailto:info@chainintegrate.it" }, "info@chainintegrate.it")),
+      h("p", { class: "foot-copy" }, `© ${new Date().getFullYear()} Chain Integrate · ${tx.by} `, h("a", { href: "https://www.linkedin.com/in/simone-cavalletti", rel: "noopener" }, "Simone Cavalletti"), " · ", h("a", { href: "https://www.linkedin.com/company/chainintegrate", rel: "noopener" }, "LinkedIn"))),
   ].filter(Boolean));
   restoreDraft();
   st.shown = st.view;

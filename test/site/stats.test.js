@@ -32,6 +32,28 @@ describe("car statistics (site/app/stats.js)", () => {
     const s = carStats([{ data: { kind: "note", date: "2020-06-01", km: 100 }, sealOk: true, beforeRegistration: true }, e("2026-01-01", 5000), e("2026-06-01", 8000)], { now: NOW });
     expect(s.kmDriven).to.equal(3000);
   });
+  it("shows a chosen year, lists the years with spending", () => {
+    const list = [e("2025-03-10", 1000, { costCents: 4000 }), e("2025-11-02", 2000, { costCents: 6000 }), { data: { kind: "service", date: "2026-02-01", km: 3000, costCents: 20000 }, sealOk: true }];
+    const y = carStats(list, { now: NOW, period: "2025" });
+    expect(y.years).to.deep.equal(["2026", "2025"]);
+    expect(y.monthly.map((m) => m.key)).to.deep.equal(["2025-01", "2025-02", "2025-03", "2025-04", "2025-05", "2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12"]);
+    expect(y.spentPeriod).to.equal(10000);
+    expect(y.byKind).to.deep.equal([{ kind: "fuel", cents: 10000 }]);
+    const l = carStats(list, { now: NOW });
+    expect(l.monthly[0].key).to.equal("2026-01");
+    expect(l.spentPeriod).to.equal(20000);
+  });
+  it("km per year since the registration, and the next inspection by the Italian rule", () => {
+    const list = [e("2026-12-01", 30000)];
+    const s1 = carStats(list, { now: NOW, registered: "2023-12-01" });
+    expect(Math.round(s1.kmPerYear)).to.equal(Math.round(30000 / ((Date.parse("2026-12-01") - Date.parse("2023-12-01")) / (365.25 * 86400000))));
+    expect(s1.nextInspection).to.equal("2027-12-01");
+    expect(s1.inspectionOverdue).to.equal(false);
+    const s2 = carStats([...list, { data: { kind: "inspection", date: "2024-02-29", km: 15000 }, sealOk: true }], { now: NOW, registered: "2020-01-15" });
+    expect(s2.nextInspection).to.equal("2026-02-28");
+    expect(s2.inspectionOverdue).to.equal(true);
+    expect(carStats(list, { now: NOW }).nextInspection).to.equal(null);
+  });
   it("has nothing to say without entries", () => {
     const s = carStats([], { now: NOW });
     expect([s.kmDriven, s.spentTotal, s.costPerKm, s.pricePerLitre, s.consumption, s.kmPerMonth]).to.deep.equal([0, 0, null, null, null, null]);
