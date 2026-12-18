@@ -142,46 +142,79 @@ async function main() {
     const stored = JSON.parse(fs.readFileSync(path.join(dataDir, "keys", upAddr.toLowerCase() + ".json"), "utf8"));
     assert(stored.versions.length === 1 && !JSON.stringify(stored).includes(PASSWORD) && !words.some((w) => JSON.stringify(stored).includes(` ${w} `)), "the key is stored on the server, encrypted, without the password or the words");
 
-    // A car.
+    // A car: the form, then the review before anything is sealed.
+    const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
     await page.getByRole("button", { name: "Aggiungi un'auto" }).click();
     await page.getByLabel(/Numero di telaio/).fill("ABC");
     await page.getByLabel("Marca").fill("Fiat");
     await page.getByLabel("Modello").fill("Panda");
-    await page.getByLabel("Anno di immatricolazione").fill("2021");
+    await page.getByLabel("Data di immatricolazione").fill("2021-03-15");
     await page.getByLabel("Chilometri attuali").fill("12000");
     await page.getByRole("button", { name: "Salva l'auto" }).click();
     await page.getByText("Il telaio deve avere 17 caratteri").waitFor();
     await page.getByLabel(/Numero di telaio/).fill(VIN.toLowerCase());
     await page.getByLabel(/Targa/).fill("ab123cd");
     await page.getByRole("button", { name: "Salva l'auto" }).click();
-    await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 });
+    await page.getByRole("heading", { name: "Controlla l'auto prima di sigillarla" }).waitFor();
+    const review = await page.locator("section.review").innerText();
+    assert(review.includes(VIN) && review.includes("AB123CD") && review.includes("15 mar 2021") && review.includes("12.000 km") && /non si può cancellare/.test(review) && sent.length === 0,
+      "the review shows every value, says it cannot be deleted, and nothing is sent yet");
+    await page.screenshot({ path: path.join(SHOTS, "app-review.png"), fullPage: true });
+    await page.getByRole("button", { name: "Modifica" }).click();
+    assert((await page.getByLabel("Marca").inputValue()) === "Fiat" && (await page.getByLabel(/Targa/).inputValue()) === "ab123cd", "Edit goes back to the form with what was typed");
+    await page.getByRole("button", { name: "Salva l'auto" }).click();
+    await page.getByRole("button", { name: "Conferma e sigilla" }).click();
+    try { await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 }); } catch (e) { throw new Error("stuck on: " + (await page.locator("#app").innerText()).replace(/\s+/g, " ").slice(0, 500) + " | errors: " + errors.join(" | ")); }
     await page.getByRole("button", { name: /Fiat Panda/ }).waitFor();
-    assert(sent.length === 2 && sent.every((x) => ethers.getAddress(x.to) === vehiclesAddr), "adding a car sends two operations of the account: the car, its starting mileage");
+    assert(sent.length === 2 && sent.every((x) => ethers.getAddress(x.to) === vehiclesAddr), "after Confirm and seal: two operations of the account, the car and its starting mileage");
     assert(Number(await vehicles.balanceOf(upAddr)) === 1, "the car is in the account");
     const all = [...files.values()].map((b) => b.toString("utf8")).join("\n");
-    assert(!all.includes("Panda") && !all.includes(VIN) && !all.includes("AB123CD") && !all.includes("12000"), "nothing stored in the archive is in clear: make, VIN, plate, mileage");
+    assert(!all.includes("Panda") && !all.includes(VIN) && !all.includes("AB123CD") && !all.includes("12000") && !all.includes("2021-03-15"), "nothing stored in the archive is in clear: make, VIN, plate, mileage, registration");
     await page.screenshot({ path: path.join(SHOTS, "app-cars.png"), fullPage: true });
 
     // Its story.
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
-    await page.getByText("Inizio del libretto").waitFor();
-    assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").isVisible(), "the car's details open with the owner's key: VIN and plate");
+    await page.getByText("Inizio del libretto su CarTrace").waitFor();
+    assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").isVisible() && await page.getByText("Dalla scheda dell'auto.").isVisible(), "the car's details open with the owner's key: VIN, plate, and the registration in the story");
     assert(await page.getByText("✓ Chilometri sigillati e verificati").isVisible(), "the starting mileage's seal matches the public record");
-    await page.getByRole("button", { name: "Nuova voce" }).click();
-    await page.getByLabel("Tipo").selectOption("fuel");
-    await page.getByLabel("Chilometri", { exact: true }).fill("12650");
-    await page.getByLabel(/Spesa/).fill("58,40");
-    await page.getByLabel(/Note/).fill("Pieno prima del viaggio");
-    await page.getByRole("button", { name: "Salva la voce" }).click();
-    try { await page.getByText("Pieno prima del viaggio").waitFor({ timeout: 60000 }); } catch (e) { throw new Error("stuck on: " + (await page.locator("#app").innerText()).replace(/\s+/g, " ").slice(0, 500) + " | errors: " + errors.join(" | ")); }
-    assert(await page.getByText("€ 58.40").isVisible() && (await page.getByText("✓ Chilometri sigillati e verificati").count()) === 2, "a new entry: kind, cost, note, its mileage sealed");
-    // A reading lower than an earlier one is flagged.
+    async function addEntry({ kind = "fuel", date, km, cost, litres, note }) {
+      await page.getByRole("button", { name: "Nuova voce" }).click();
+      await page.getByLabel("Tipo").selectOption(kind);
+      await page.getByLabel("Data", { exact: true }).fill(date);
+      await page.getByLabel("Chilometri", { exact: true }).fill(String(km));
+      if (cost) await page.getByLabel(/Spesa/).fill(cost);
+      if (litres) await page.getByLabel(/Litri/).fill(litres);
+      if (note) await page.getByLabel(/Note/).fill(note);
+      await page.getByRole("button", { name: "Salva la voce" }).click();
+      await page.getByRole("heading", { name: "Controlla la voce prima di sigillarla" }).waitFor();
+      const before = sent.length;
+      await page.getByRole("button", { name: "Conferma e sigilla" }).click();
+      try { await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 }); } catch (e) { throw new Error("stuck on: " + (await page.locator("#app").innerText()).replace(/\s+/g, " ").slice(0, 500) + " | errors: " + errors.join(" | ")); }
+      await page.locator(".entries").waitFor();
+      return sent.length - before;
+    }
+    // Two old refuellings added afterwards: they take their place by date, before the logbook's start.
+    assert(await addEntry({ date: day(-40), km: 11200, cost: "50,00", litres: "30", note: "Pieno prima del viaggio" }) === 1, "an entry: one operation after its review");
+    await addEntry({ date: day(-10), km: 11800, cost: "56,10", litres: "33" });
+    const order = await page.locator(".entries .entry-head b").allInnerTexts();
+    assert(order.join("|") === "Inizio del libretto su CarTrace|Rifornimento|Rifornimento|Immatricolazione", "the story is in the order things happened, newest first: " + order.join(", "));
+    assert(await page.getByText("€ 56,10 · 33,00 l · € 1,70/l").isVisible(), "an entry shows cost, litres and price per litre");
     await page.getByRole("button", { name: "Nuova voce" }).click();
     assert((await page.getByLabel(/Note/).inputValue()) === "" && (await page.getByLabel(/Spesa/).inputValue()) === "", "after a save, the next entry's form starts empty");
-    await page.getByLabel("Chilometri", { exact: true }).fill("9000");
-    await page.getByRole("button", { name: "Salva la voce" }).click();
-    await page.getByText(/Attenzione: 9\.?000 km dopo 12\.650 km/).waitFor({ timeout: 60000 });
-    assert(true, "a mileage lower than the one before is flagged");
+    await page.getByRole("button", { name: "Indietro" }).click();
+    // Statistics: 800 km over 40 days, € 106,10, 63 litres; consumption from the second refuelling over 600 km.
+    const tiles = (await page.locator(".tiles").innerText()).replace(/\s+/g, " ");
+    assert(tiles.includes("800 km percorsi") && tiles.includes("€ 106,10 spesa totale") && tiles.includes("€ 0,13 costo al km") && tiles.includes("€ 1,68 prezzo medio al litro") && tiles.includes("5,5 l/100 km consumo medio"),
+      "statistics: km driven, total spent, cost per km, price per litre, consumption: " + tiles);
+    const counts = [await page.locator(".chart polyline.line").count(), await page.locator(".chart rect.bar").count(), await page.locator(".kinds li").count()];
+    assert(counts.join() === "1,12,1", "charts: mileage over time, 12 months of spending, spending by kind: " + counts.join());
+    // Mistakes are shown, not hidden: a lower reading, a date before the registration.
+    await addEntry({ kind: "km", date: day(-5), km: 9000 });
+    assert(await page.getByText(/Attenzione: 9\.?000 km dopo 11\.800 km/).isVisible(), "a mileage lower than the one before (by date) is flagged");
+    await addEntry({ kind: "note", date: "2020-06-01", km: 100 });
+    const story2 = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
+    assert(story2.includes("Questa voce ha una data precedente all'immatricolazione: controllala."), "an entry dated before the registration is flagged: " + story2.slice(-300));
+    assert((await page.locator(".tiles").innerText()).replace(/\s+/g, " ").includes("800 km percorsi"), "a flagged entry does not change the statistics");
     await page.screenshot({ path: path.join(SHOTS, "app-car.png"), fullPage: true });
 
     // Coming back: the session stays, the key asks for the password.

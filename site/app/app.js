@@ -10,6 +10,7 @@
 
 const { JsonRpcProvider, FetchRequest, Contract, Interface, getAddress, toUtf8String, toUtf8Bytes, keccak256, id } = require("ethers");
 const C = require("../lib/crypto");
+const { carStats, vinCheck } = require("./stats");
 const WORDS = require("./strings");
 const CONFIG = require("./config.json");
 
@@ -286,13 +287,19 @@ async function readCar(tokenId, full) {
       } catch { /* left unreadable */ }
       car.entries.push(e);
     }
-    // Mileage that goes down between readable, sealed entries (in the order they were sealed).
+    // The story in the order things happened (an old invoice can be added later): by the entry's date, then by when
+    // it was sealed. Mileage that goes down in that order, between readable sealed entries, is flagged.
+    const day = (e) => (e.data && /^\d{4}-\d{2}-\d{2}$/.test(e.data.date) ? e.data.date : "9999-12-31");
+    car.entries.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.blockNumber - b.blockNumber));
     let prev = null;
     for (const e of car.entries) {
       if (!e.data || !e.sealOk) continue;
       if (prev && Number(e.data.km) < Number(prev.data.km)) e.down = Number(prev.data.km);
       prev = e;
     }
+    // An entry dated before the car's registration.
+    const reg = car.details && car.details.registered;
+    if (reg) for (const e of car.entries) if (e.data && e.data.date < reg) e.beforeRegistration = true;
   }
   return car;
 }
@@ -346,35 +353,45 @@ async function send(data) {
   throw new Error("timeout");
 }
 
-async function addCar(form) {
+/** The car form, checked, then the review: nothing is stored or sent before "Confirm and seal". */
+function addCar(form) {
   const tx = t();
   const vin = form.vin.value.toUpperCase().replace(/[\s.-]/g, "");
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return say(tx.badVin);
   const make = form.make.value.trim(), model = form.model.value.trim();
   if (!make || !model) return say(tx.needMake);
-  const year = Number(form.year.value);
-  if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 1) return say(tx.badYear);
+  const registered = form.registered.value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(registered) || registered < "1900-01-01" || Date.parse(registered) > Date.now() + 86400000) return say(tx.badRegistered);
+  const year = Number(registered.slice(0, 4));
   const km = Number(form.km.value);
   if (!Number.isInteger(km) || km < 0 || km > 5000000) return say(tx.badKm);
+  st.review = { type: "car", back: "add", values: { vin, make, model, trim: form.trim.value.trim(), year, registered, plate: form.plate.value.trim().toUpperCase(), km }, vinWarning: vinCheck(vin) === "mismatch" };
+  st.view = "review";
+  render();
+}
+
+async function confirmCar() {
+  const tx = t();
+  const v = st.review.values;
   st.msg = null;
   try {
     busy(tx.encrypting);
-    const { vehicleId, checkDigit } = await api("/api/vehicle-id", { vin });
-    if (checkDigit === "mismatch" && !st.vinWarned) { st.vinWarned = true; return say(tx.vinCheck, "warn"); }
-    st.vinWarned = false;
+    const { vehicleId } = await api("/api/vehicle-id", { vin: v.vin });
     const key = C.newCarKey();
-    const details = { v: 1, vin, make, model, trim: form.trim.value.trim(), year, plate: form.plate.value.trim().toUpperCase(), created: new Date().toISOString() };
+    const details = { v: 1, vin: v.vin, make: v.make, model: v.model, trim: v.trim, year: v.year, registered: v.registered, plate: v.plate, created: new Date().toISOString() };
     const file = await C.encryptFile(key, "car:1", details, [await C.wrapFor(st.keyRecord.publicKey, key)]);
     const rec = await store(file);
     const receipt = await send(IV.encodeFunctionData("mint", [vehicleId, rec.hash, toUtf8Bytes(rec.ref)]));
     // The new car: from its VehicleMinted event. Then the starting mileage, as the logbook's first entry.
     const minted = receipt.logs.map((l) => { try { return l.address.toLowerCase() === CONFIG.vehicleRegistry.toLowerCase() ? IV.parseLog(l) : null; } catch { return null; } }).find((x) => x && x.name === "VehicleMinted");
     if (!minted) throw new Error("no car in the receipt");
-    const tokenId = minted.args.tokenId;
-    await writeEntry(tokenId, key, "car:1", { kind: "start", date: new Date().toISOString().slice(0, 10), km });
+    await writeEntry(minted.args.tokenId, key, "car:1", { kind: "start", date: new Date().toISOString().slice(0, 10), km: v.km });
     doneWith("add");
-    st.msg = { text: tx.saved, cls: "ok" };
+    st.view = "cars"; // the review leaves the screen before it leaves the memory
+    st.review = null;
     await loadCars();
+    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" }; // once the new data is on the screen (a loading error stays)
+    render();
   } catch (e) { say(errorText(e)); }
 }
 
@@ -386,20 +403,36 @@ async function writeEntry(tokenId, key, kid, entry) {
   await send(IV.encodeFunctionData("logEntry", [tokenId, C.kmCommitment(entry.km, salt), rec.hash, toUtf8Bytes(rec.ref)]));
 }
 
-async function addEntry(form) {
+function addEntry(form) {
   const tx = t();
   const km = Number(form.km.value);
   if (!Number.isInteger(km) || km < 0 || km > 5000000) return say(tx.badKm);
   const date = form.date.value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Date.parse(date) > Date.now() + 86400000) return say(tx.badDate);
-  const cost = form.cost.value.trim() ? Math.round(Number(form.cost.value.replace(",", ".")) * 100) : null;
-  if (cost !== null && !(cost >= 0)) return say(tx.failed(tx.cost));
+  const num = (text) => (text.trim() ? Number(text.trim().replace(",", ".")) : null);
+  const cost = num(form.cost.value);
+  if (cost !== null && !(cost >= 0 && cost < 1e7)) return say(tx.badCost);
+  const litres = num(form.litres.value);
+  if (litres !== null && !(litres > 0 && litres < 1000)) return say(tx.badLitres);
+  const entry = { kind: form.kind.value, date, km, note: form.note.value.trim().slice(0, 1000) };
+  if (cost !== null) entry.costCents = Math.round(cost * 100);
+  if (litres !== null && entry.kind === "fuel") entry.litres = Math.round(litres * 100) / 100;
+  st.review = { type: "entry", back: "entry", values: entry };
+  st.view = "review";
+  render();
+}
+
+async function confirmEntry() {
+  const tx = t();
   st.msg = null;
   try {
-    await writeEntry(st.car.tokenId, st.car.key, st.car.kid, { kind: form.kind.value, date, km, ...(cost !== null ? { costCents: cost } : {}), note: form.note.value.trim().slice(0, 1000) });
+    await writeEntry(st.car.tokenId, st.car.key, st.car.kid, st.review.values);
     doneWith("entry");
-    st.msg = { text: tx.saved, cls: "ok" };
+    st.view = "car";
+    st.review = null;
     await openCar(st.car.tokenId);
+    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" }; // once the new data is on the screen (a loading error stays)
+    render();
   } catch (e) { say(errorText(e)); }
 }
 
@@ -482,7 +515,7 @@ function viewAdd() {
         field(tx.make, { type: "text", name: "make", maxlength: "40", required: true }),
         field(tx.model, { type: "text", name: "model", maxlength: "60", required: true }),
         field(tx.trim, { type: "text", name: "trim", maxlength: "60" }),
-        field(tx.year, { type: "number", name: "year", min: "1900", max: String(year + 1), inputmode: "numeric", required: true }),
+        field(tx.registered, { type: "date", name: "registered", min: "1900-01-01", max: new Date().toISOString().slice(0, 10), required: true }),
         field(tx.plate, { type: "text", name: "plate", maxlength: "12", autocapitalize: "characters" }, tx.plateHint),
         field(tx.startKm, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true })),
       submit(tx.save)),
@@ -493,22 +526,135 @@ function viewCar() {
   const tx = t();
   const c = st.car;
   const d = c.details || {};
-  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], [tx.year, d.year]].filter((r) => r[1]);
+  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year]].filter((r) => r[1]);
+  // The registration, from the car's details (not a sealed entry), at its place in the story.
+  const story = c.entries.slice();
+  if (d.registered) story.unshift({ registration: true, data: { date: d.registered } });
   return h("section", {},
     btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"),
     h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c)),
     c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
+    c.key ? viewStats(c) : null,
     h("div", { class: "row" }, h("h3", {}, tx.story), c.key ? btn(tx.newEntry, () => { st.msg = null; st.view = "entry"; render(); }, "primary small") : null),
-    c.entries.length
-      ? h("ul", { class: "entries" }, c.entries.slice().reverse().map((e) => h("li", {},
-          e.data
+    story.length
+      ? h("ul", { class: "entries" }, story.slice().reverse().map((e) => h("li", { class: e.registration ? "registration" : null },
+          e.registration
+            ? [h("div", { class: "entry-head" }, h("b", {}, tx.registration), h("span", { class: "dim" }, fmtDate(e.data.date))), h("p", { class: "dim small" }, tx.registrationNote)]
+            : e.data
             ? [h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
                h("div", { class: "entry-km" }, tx.lastKm(Number(e.data.km)), " ", e.sealOk ? h("span", { class: "seal ok", title: tx.kmOk }, "✓ " + tx.kmOk) : h("span", { class: "seal bad" }, tx.kmBad)),
+               e.data.kind === "start" ? h("p", { class: "dim small" }, tx.startNote) : null,
                e.down ? h("p", { class: "warn small" }, tx.kmDown(e.down, Number(e.data.km))) : null,
-               e.data.costCents !== undefined ? h("div", { class: "dim small" }, `€ ${(e.data.costCents / 100).toFixed(2)}`) : null,
+               e.beforeRegistration ? h("p", { class: "warn small" }, tx.beforeRegistration) : null,
+               e.data.costCents !== undefined || e.data.litres !== undefined ? h("div", { class: "dim small" }, [e.data.costCents !== undefined ? tx.money(e.data.costCents) : null, e.data.litres !== undefined ? `${tx.num(e.data.litres, 2)} l` : null, e.data.litres && e.data.costCents ? `${tx.money(e.data.costCents / e.data.litres)}/l` : null].filter(Boolean).join(" · ")) : null,
                e.data.note ? h("p", { class: "note" }, e.data.note) : null]
             : h("span", { class: "dim" }, tx.unreadable))))
       : h("p", { class: "empty" }, tx.noEntries));
+}
+
+/** What will be sealed, before the account is asked: every value, what stays encrypted, what becomes public. */
+function viewReview() {
+  const tx = t();
+  const r = st.review;
+  if (!r) return st.car ? viewCar() : viewCars();
+  const v = r.values;
+  const rows = r.type === "car"
+    ? [[tx.vin.replace(/ \(.*\)$/, ""), v.vin], [tx.make, v.make], [tx.model, v.model], [tx.trim.replace(/ \(.*\)$/, ""), v.trim], [tx.registered, fmtDate(v.registered)], [tx.plate.replace(/ \(.*\)$/, ""), v.plate], [tx.startKm, tx.lastKm(v.km)]]
+    : [[tx.kind, tx.kinds[v.kind] || v.kind], [tx.date, fmtDate(v.date)], [tx.km, tx.lastKm(v.km)], [tx.cost.replace(/ \(.*\)$/, ""), v.costCents !== undefined ? tx.money(v.costCents) : ""], [tx.litres.replace(/ \(.*\)$/, ""), v.litres !== undefined ? tx.num(v.litres, 2) : ""], [tx.note.replace(/ \(.*\)$/, ""), v.note]];
+  return h("section", { class: "panel review" },
+    h("h2", {}, r.type === "car" ? tx.reviewCarTitle : tx.reviewEntryTitle),
+    r.type === "car" ? null : h("p", { class: "dim" }, carName(st.car)),
+    h("p", { class: "forever" }, tx.reviewForever),
+    r.vinWarning ? h("p", { class: "warn" }, tx.vinCheck) : null,
+    h("h3", { class: "sub" }, tx.reviewPrivate),
+    h("dl", { class: "details" }, rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => [h("dt", {}, k), h("dd", {}, String(val))])),
+    h("h3", { class: "sub" }, tx.reviewPublic),
+    h("p", { class: "dim" }, r.type === "car" ? tx.publicCar : tx.publicEntry),
+    h("p", { class: "dim small" }, tx.reviewConfirms(r.type === "car" ? 2 : 1)),
+    h("div", { class: "actions" },
+      btn(tx.sealIt, r.type === "car" ? confirmCar : confirmEntry, "primary"),
+      btn(tx.edit, () => { st.msg = null; st.view = r.back; render(); }, "ghost")));
+}
+
+// ------------------------------------------------------------------ statistics and charts
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  for (const c of children.flat(Infinity)) if (c) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+const W = 320, H = 140, PAD = 24;
+
+/** The mileage over time, as a line from the first reading to the last. */
+function chartKm(track) {
+  const tx = t();
+  if (track.length < 2) return null;
+  const t0 = track[0].t, t1 = track[track.length - 1].t || t0 + 1;
+  const k0 = track[0].km, k1 = Math.max(track[track.length - 1].km, k0 + 1);
+  const x = (tt) => PAD + ((tt - t0) / Math.max(1, t1 - t0)) * (W - 2 * PAD);
+  const y = (km) => H - PAD - ((km - k0) / (k1 - k0)) * (H - 2 * PAD);
+  const pts = track.map((p) => `${x(p.t).toFixed(1)},${y(p.km).toFixed(1)}`).join(" ");
+  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartKm),
+    svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tx.chartKm },
+      svg("line", { x1: PAD, y1: H - PAD, x2: W - PAD, y2: H - PAD, class: "axis" }),
+      svg("polyline", { points: `${PAD},${H - PAD} ${pts} ${x(t1).toFixed(1)},${H - PAD}`, class: "area" }),
+      svg("polyline", { points: pts, class: "line" }),
+      track.map((p) => svg("circle", { cx: x(p.t).toFixed(1), cy: y(p.km).toFixed(1), r: 3, class: "dot" })),
+      svg("text", { x: PAD, y: 14, class: "label" }, tx.lastKm(k1)),
+      svg("text", { x: PAD, y: H - 6, class: "label" }, fmtDate(t0)),
+      svg("text", { x: W - PAD, y: H - 6, class: "label end" }, fmtDate(t1))));
+}
+
+/** The last 12 months' spending, as bars. */
+function chartMonths(monthly) {
+  const tx = t();
+  if (!monthly.some((m) => m.cents > 0)) return null;
+  const max = Math.max(...monthly.map((m) => m.cents));
+  const bw = (W - 2 * PAD) / monthly.length;
+  const names = (i) => new Date(2000, i, 1).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "narrow" });
+  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartMonths),
+    svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tx.chartMonths },
+      svg("line", { x1: PAD, y1: H - PAD, x2: W - PAD, y2: H - PAD, class: "axis" }),
+      monthly.map((m, i) => {
+        const bh = m.cents ? Math.max(2, (m.cents / max) * (H - 2 * PAD - 8)) : 0;
+        return [svg("rect", { x: (PAD + i * bw + 3).toFixed(1), y: (H - PAD - bh).toFixed(1), width: (bw - 6).toFixed(1), height: bh.toFixed(1), rx: 3, class: "bar" }, svg("title", {}, tx.money(m.cents))),
+          svg("text", { x: (PAD + i * bw + bw / 2).toFixed(1), y: H - 8, class: "label mid" }, names(m.month))];
+      }),
+      svg("text", { x: PAD, y: 14, class: "label" }, tx.money(max))));
+}
+
+/** Spending by kind, as horizontal bars with their amount. */
+function chartKinds(byKind) {
+  const tx = t();
+  if (!byKind.length) return null;
+  const max = byKind[0].cents;
+  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartKinds),
+    h("ul", { class: "kinds" }, byKind.map((k) => {
+      const bar = h("span", { class: "kind-bar" });
+      bar.style.width = `${Math.max(4, (k.cents / max) * 100).toFixed(1)}%`;
+      return h("li", {}, h("span", { class: "kind-name" }, tx.kinds[k.kind] || k.kind), h("span", { class: "kind-track" }, bar), h("b", {}, tx.money(k.cents)));
+    })));
+}
+
+function viewStats(car) {
+  const tx = t();
+  const s = carStats(car.entries);
+  const tiles = [
+    s.kmDriven > 0 ? [tx.num(s.kmDriven), tx.kmDriven] : null,
+    s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
+    s.spentTotal > 0 ? [tx.money(s.spentTotal), tx.spentTotal] : null,
+    s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
+    s.costPerKm ? [tx.money(s.costPerKm), tx.costPerKm] : null,
+    s.pricePerLitre ? [tx.money(s.pricePerLitre), tx.pricePerLitre] : null,
+    s.consumption ? [`${tx.num(s.consumption, 1)} l/100 km`, tx.consumption] : null,
+  ].filter(Boolean);
+  const charts = [chartKm(s.track), chartMonths(s.monthly), chartKinds(s.byKind)].filter(Boolean);
+  return h("section", { class: "stats" },
+    h("h3", {}, tx.stats),
+    tiles.length ? h("div", { class: "tiles" }, tiles.map(([n, label]) => h("div", { class: "tile" }, h("b", {}, n), h("span", {}, label)))) : h("p", { class: "empty" }, tx.statsEmpty),
+    charts.length ? h("div", { class: "charts" }, charts) : null);
 }
 
 function viewEntry() {
@@ -521,7 +667,9 @@ function viewEntry() {
       h("div", { class: "grid2" },
         field(tx.date, { type: "date", name: "date", value: today, max: today, required: true }),
         field(tx.km, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true })),
-      field(tx.cost, { type: "text", name: "cost", inputmode: "decimal" }),
+      h("div", { class: "grid2" },
+        field(tx.cost, { type: "text", name: "cost", inputmode: "decimal" }),
+        field(tx.litres, { type: "text", name: "litres", inputmode: "decimal" }, tx.litresHint)),
       h("label", {}, tx.note, h("textarea", { name: "note", rows: "3", maxlength: "1000" }), h("span", { class: "hint" }, tx.noteHint)),
       submit(tx.saveEntry)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
@@ -547,7 +695,7 @@ function render() {
   keepDraft();
   document.documentElement.lang = st.lang;
   document.title = tx.title;
-  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry };
+  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview };
   document.getElementById("app").replaceChildren(...[
     h("header", { class: "top" },
       h("a", { class: "brand", href: "/" }, h("span", { class: "logo" }, "Car", h("b", {}, "Trace")), h("span", { class: "dim" }, " · " + tx.brandSub)),
