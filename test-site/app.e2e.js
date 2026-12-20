@@ -450,6 +450,9 @@ async function main() {
     await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.getByRole("heading", { name: "Ricevi l'auto" }).waitFor();
     assert(await buyer.getByText(VIN).isVisible() && await buyer.getByText("AB999ZZ").isVisible(), "the buyer reads the details before receiving");
+    assert((await buyer.getByLabel(/Chilometri alla consegna/).inputValue()) === "12000" && /ultima lettura sigillata è 12\.000 km/.test(await buyer.locator("section.review").innerText()),
+      "receiving asks the handover's km, filled with the latest sealed reading");
+    await buyer.getByLabel(/Chilometri alla consegna/).fill("12150");
     await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
     const panda = (await vehicles.tokenIdsOf(buyerAddr))[0];
@@ -460,6 +463,10 @@ async function main() {
     assert(prevTags >= 5 && await buyer.getByText("Pieno prima del viaggio").isVisible(), "the buyer reads the story, the earlier owner's entries marked as such: " + prevTags);
     await buyer.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
     assert(true, "the earlier owner's photo opens for the buyer");
+    const buyerDetails = (await buyer.locator(".details").first().innerText()).replace(/\s+/g, " ");
+    const buyerTiles = (await buyer.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
+    assert(/Usata, dal .* con 12\.150 km/.test(buyerDetails) && !/da quando è tua/.test(buyerTiles) && /12\.150 km/.test(await buyer.locator(".entries").innerText()),
+      "for the buyer the car is used from the handover, at its km: the seller's km and spending are not theirs: " + buyerDetails + " | " + buyerTiles);
     await page.goto(url);
     await openLogbook(page, "una nuova password lunga");
     await page.getByText("Non hai ancora auto nel libretto.").waitFor({ timeout: 30000 });
@@ -496,6 +503,7 @@ async function main() {
     await buyer.goto(url);
     await openLogbook(buyer, "password del compratore");
     await buyer.getByRole("button", { name: /Fiat 500/ }).click();
+    assert((await buyer.getByLabel(/Chilometri alla consegna/).inputValue()) === "40100", "without the entries, the offer still brings the latest reading");
     await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
     await buyer.getByRole("button", { name: /Fiat 500/ }).click();

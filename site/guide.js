@@ -67,7 +67,7 @@ module.exports = {
         <li>Da un dispositivo <strong>amministratore</strong>, apri l'auto e premi "Vendi o cedi". Cerca il nome e scegli il profilo giusto: le quattro lettere dopo il # distinguono due persone con lo stesso nome.</li>
         <li>Scegli se passare anche le tue voci. Se sì, chi riceve legge tutta la storia con le foto; se no, vede solo quante sono e chi le ha scritte.</li>
         <li>"Controlla l'offerta", poi "Conferma e offri". L'auto resta tua finché l'altro non accetta; fino ad allora puoi premere "Annulla l'offerta". Attenzione: chi riceve l'offerta legge subito la scheda (e le voci, se le passi), anche se poi annulli.</li>
-        <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda e preme "Ricevi l'auto".</li>
+        <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda, indica la data del passaggio e i chilometri alla consegna (già proposti dall'ultima lettura sigillata) e preme "Ricevi l'auto". Per chi la riceve è un'auto usata da quel momento: i suoi chilometri e il suo costo al chilometro partono da lì.</li>
       </ol>
       <p>Nessuno può mandarti un'auto senza il tuo sì.</p>`,
 
@@ -155,7 +155,7 @@ module.exports = {
         <li>From an <strong>administrator</strong> device, open the car and press "Sell or hand over". Search the name and pick the right profile: the four characters after the # tell apart two people with the same name.</li>
         <li>Choose whether to hand over your entries too. If yes, the receiver reads the whole story with its photos; if not, they see only how many there are and who wrote them.</li>
         <li>"Check the offer", then "Confirm and offer". The car stays yours until the other accepts; until then you can press "Cancel the offer". Mind: the receiver reads the details (and the entries, if you hand them over) at once, even if you cancel later.</li>
-        <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details and presses "Receive the car".</li>
+        <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details, gives the date of the handover and the mileage then (already filled from the latest sealed reading) and presses "Receive the car". For the receiver it is a used car from then on: their own mileage and cost per km start there.</li>
       </ol>
       <p>Nobody can send you a car without your yes.</p>`,
 
