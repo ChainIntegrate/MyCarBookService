@@ -1,7 +1,7 @@
 # MyCarBook — data inventory and reduction proposal
 
 > **CarTrace** (this repository's new service) has its own privacy notice and terms of service, published at
-> `cartrace.chainintegrate.it/privacy.html` and `/termini.html` from `site/legal.js` (17 December 2026). They describe
+> `cartrace.chainintegrate.it/privacy.html` and `/termini.html` from `site/legal.js` (17 December 2026; 20 December 2026: photos in entries and the file archive explained). They describe
 > what the service does by design (`docs/DESIGN.md` §4–§5, §9): the VIN never published, contents encrypted on the
 > device, what the public record shows, retention, rights and the limits of erasure. When the processing changes,
 > `site/legal.js`, its date and this document change together. Before real data: a legal review of roles (business as
