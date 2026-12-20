@@ -48,7 +48,12 @@ function appTexts() {
   const out = [];
   const walkWords = (v) => {
     if (typeof v === "string") out.push(v);
-    else if (typeof v === "function") out.push(String(v(3, 10)));
+    else if (typeof v === "function") {
+      // Called with sample values: numbers, or an account's address.
+      let text;
+      try { text = v(3, 10); } catch { text = v("0x" + "1".repeat(40)); }
+      out.push(String(text));
+    }
     else if (v && typeof v === "object") Object.values(v).forEach(walkWords);
   };
   walkWords(appWords);

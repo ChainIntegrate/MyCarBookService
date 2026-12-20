@@ -45,6 +45,11 @@ async function main() {
     const ownerUp = await deploy("test", "MockUniversalProfile", [[ownerKey.address], [ADMIN_PERMS]]);
     const upAddr = await ownerUp.getAddress();
     await provider.send("hardhat_setBalance", [upAddr, "0x56BC75E2D63100000"]);
+    // A second ChainIntegrate Account: whoever receives a car.
+    const buyerKey = ethers.Wallet.createRandom();
+    const buyerUp = await deploy("test", "MockUniversalProfile", [[buyerKey.address], [ADMIN_PERMS]]);
+    const buyerAddr = await buyerUp.getAddress();
+    await provider.send("hardhat_setBalance", [buyerAddr, "0x56BC75E2D63100000"]);
     const factory = await deploy("service", "ServiceRegistryFactory", [await deployer.getAddress()]);
     const deployBlock = await provider.getBlockNumber();
     const vehicles = await deploy("service", "VehicleRegistry", ["MyCarBook Vehicles", "MCBV", await deployer.getAddress(), await factory.getAddress()]);
@@ -76,7 +81,7 @@ async function main() {
       config: { chainId: 31337, origin, domain: new URL(origin).host, rpc: RPC, vinKey: Buffer.alloc(32, 9), sessionKey: "k".repeat(40), dataDir,
         limits: { perIpPerMinute: 10000, rpcPerIpPerMinute: 10000, carLimit: 10, vehicleIdPerDay: { owner: 20, business: 50 }, uploadsPerDay: { owner: 100, business: 100, operator: 100 }, uploadBytesPerDay: { owner: 1e8, business: 1e8, operator: 1e8 } } },
       chain: createChain({ provider, factory: await factory.getAddress(), vehicleRegistry: await vehicles.getAddress() }),
-      isAccount: async (a) => ethers.getAddress(a) === upAddr,
+      isAccount: async (a) => [upAddr, buyerAddr].includes(ethers.getAddress(a)),
       ipfsAdd: async (bytes) => { const cid = "Qm" + ethers.keccak256(bytes).slice(2, 46); files.set(cid, Buffer.from(bytes)); return cid; },
       ledger: { append() {} },
       log: { error: (...a) => console.log("api:", ...a) },
@@ -84,27 +89,36 @@ async function main() {
     await buildApp({ config: { rpc: "/api/rpc", chainId: 31337, vehicleRegistry: await vehicles.getAddress(), deployBlock, ipfsGateway: origin }, outDir: out });
 
     browser = await chromium.launch();
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, locale: "it-IT" });
-    const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (m.type() === "error" && !/status of 40[14]/.test(m.text())) errors.push(m.text()); });
+    /** A browser with a ChainIntegrate Account stand-in for `up` (signing with `key`): its own context and page. */
+    async function openAccount(up, key, sentList, refuse = {}) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, locale: "it-IT" });
+      const pg = await ctx.newPage();
+      pg.on("pageerror", (e) => errors.push(e.message));
+      pg.on("console", (m) => { if (m.type() === "error" && !/status of 40[14]/.test(m.text())) errors.push(m.text()); });
+      await pg.exposeFunction("__account", async (method, params) => {
+        if (method === "eth_requestAccounts" || method === "eth_accounts") return [up];
+        if (method === "eth_chainId") return "0x7a69";
+        if (method === "personal_sign") return key.signMessage(params[0]);
+        if (method === "eth_sendTransaction") {
+          // As the account's window answers an access computer asking for an administrator's operation.
+          if (refuse.adminOnce && params[0].data.startsWith(refuse.adminOnce)) { refuse.adminOnce = null; throw Object.assign(new Error("Not allowed by ChainIntegrate Account (admin_only)"), { code: 4100 }); }
+          sentList.push(params[0]);
+          await provider.send("hardhat_impersonateAccount", [up]);
+          return provider.send("eth_sendTransaction", [{ from: up, to: params[0].to, data: params[0].data }]);
+        }
+        throw Object.assign(new Error("unsupported"), { code: 4200 });
+      });
+      await ctx.addInitScript(() => {
+        const provider = { request: ({ method, params }) => window.__account(method, params).catch((e) => { throw Object.assign(new Error(e.message), { code: /admin_only/.test(e.message) ? 4100 : undefined }); }) };
+        window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info: { uuid: "ci", name: "ChainIntegrate Account", icon: "", rdns: "it.chainintegrate.account" }, provider }) })));
+      });
+      return pg;
+    }
     const sent = [];
-    await page.exposeFunction("__account", async (method, params) => {
-      if (method === "eth_requestAccounts" || method === "eth_accounts") return [upAddr];
-      if (method === "eth_chainId") return "0x7a69";
-      if (method === "personal_sign") return ownerKey.signMessage(params[0]);
-      if (method === "eth_sendTransaction") {
-        sent.push(params[0]);
-        await provider.send("hardhat_impersonateAccount", [upAddr]);
-        return provider.send("eth_sendTransaction", [{ from: upAddr, to: params[0].to, data: params[0].data }]);
-      }
-      throw Object.assign(new Error("unsupported"), { code: 4200 });
-    });
-    await context.addInitScript(() => {
-      const provider = { request: ({ method, params }) => window.__account(method, params) };
-      window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info: { uuid: "ci", name: "ChainIntegrate Account", icon: "", rdns: "it.chainintegrate.account" }, provider }) })));
-    });
+    const offerSelector = new ethers.Interface(["function offerTransfer(bytes32,address)"]).getFunction("offerTransfer").selector;
+    const sellerRefuse = { adminOnce: offerSelector };
+    const page = await openAccount(upAddr, ownerKey, sent, sellerRefuse);
 
     const url = `${origin}/app/`;
     console.log("owners' space " + url);
@@ -311,6 +325,112 @@ async function main() {
     await page.getByRole("button", { name: "Apri", exact: true }).click();
     await page.getByRole("button", { name: /Fiat Panda/ }).waitFor({ timeout: 30000 });
     assert(true, "the new password opens it");
+
+    // ---- Handing a car over to another ChainIntegrate Account.
+    const buyerSent = [];
+    const buyer = await openAccount(buyerAddr, buyerKey, buyerSent);
+    async function createKey(pg, password) {
+      await pg.goto(url);
+      await pg.getByRole("button", { name: "Entra con ChainIntegrate Account" }).click();
+      await pg.getByLabel("Password (almeno 10 caratteri)").fill(password);
+      await pg.getByLabel("Ripeti la password").fill(password);
+      await pg.getByRole("button", { name: "Crea la chiave" }).click();
+      await pg.getByRole("heading", { name: "Il tuo codice di recupero" }).waitFor({ timeout: 30000 });
+      const ws = await pg.locator("ol.words li").allInnerTexts();
+      const asks2 = pg.locator("form label");
+      for (let i = 0; i < await asks2.count(); i++) { const k = Number((await asks2.nth(i).innerText()).match(/numero (\d+)/)[1]); await asks2.nth(i).locator("input").fill(ws[k - 1]); }
+      await pg.getByRole("button", { name: "Le ho scritte, continua" }).click();
+      await pg.locator("p.empty").first().waitFor({ timeout: 30000 });
+    }
+    // The seller first tries an account with no logbook yet.
+    await page.getByRole("button", { name: /Fiat Panda/ }).click();
+    await page.getByRole("button", { name: "Vendi o cedi" }).click();
+    await page.getByLabel(/Account di chi riceve/).fill(buyerAddr);
+    await page.getByRole("button", { name: "Controlla l'offerta" }).click();
+    await page.getByText(/non ha ancora un libretto CarTrace/).waitFor();
+    assert(true, "an account without a logbook cannot be offered a car yet (it has no key to receive it)");
+    await createKey(buyer, "password del compratore");
+    assert(await buyer.locator(".my-address code").innerText() === buyerAddr, "the buyer sees the address to give the seller");
+
+    await page.getByRole("button", { name: "Controlla l'offerta" }).click();
+    await page.getByRole("heading", { name: "Controlla l'offerta prima di sigillarla" }).waitFor();
+    const offerReview = (await page.locator("section.review").innerText()).replace(/\s+/g, " ");
+    assert(offerReview.includes(buyerAddr) && offerReview.includes("Passa anche le mie voci") && /anche se poi annulli/.test(offerReview), "the offer's review: the buyer, the entries handed over, that the buyer reads at once: " + offerReview.slice(0, 400));
+    let n0 = sent.length;
+    await page.getByRole("button", { name: "Conferma e offri" }).click();
+    await page.getByText(/computer o da un telefono amministratore/).waitFor({ timeout: 60000 });
+    assert(sent.length === n0 + 1, "from an access computer the offer is refused with a plain message (the details' new version went through)");
+    await page.getByRole("button", { name: "Conferma e offri" }).click();
+    await page.getByText(/Offerta inviata/).waitFor({ timeout: 60000 });
+    assert(sent.length === n0 + 2, "trying again sends only the offer: the details for the buyer were sealed once");
+    assert(await page.getByText(/in attesa che accetti/).isVisible() && await page.getByRole("button", { name: "Annulla l'offerta" }).isVisible(), "the car shows the offer waiting, which can be cancelled");
+
+    // The buyer sees the car offered, opens its details and receives it.
+    await buyer.goto(url);
+    await buyer.getByLabel("Password").fill("password del compratore");
+    await buyer.getByRole("button", { name: "Apri", exact: true }).click();
+    await buyer.getByRole("heading", { name: "Auto offerte a te" }).waitFor({ timeout: 30000 });
+    await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
+    await buyer.getByRole("heading", { name: "Ricevi l'auto" }).waitFor();
+    assert(await buyer.getByText(VIN).isVisible() && await buyer.getByText("AB999ZZ").isVisible(), "the buyer reads the details before receiving");
+    await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
+    await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
+    const panda = (await vehicles.tokenIdsOf(buyerAddr))[0];
+    assert(panda && ethers.getAddress(await vehicles.tokenOwnerOf(panda)) === buyerAddr && buyerSent.length === 2, "received: the car is the buyer's (acceptance, then the details with the buyer's key alone)");
+    await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
+    await buyer.locator(".entries").waitFor();
+    const prevTags = await buyer.locator(".entries .tag", { hasText: "Proprietario precedente" }).count();
+    assert(prevTags >= 5 && await buyer.getByText("Pieno prima del viaggio").isVisible(), "the buyer reads the story, the earlier owner's entries marked as such: " + prevTags);
+    await buyer.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
+    assert(true, "the earlier owner's photo opens for the buyer");
+    await page.goto(url);
+    await page.getByLabel("Password").fill("una nuova password lunga");
+    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await page.getByText("Non hai ancora auto nel libretto.").waitFor({ timeout: 30000 });
+    assert(true, "the seller's logbook no longer has the car");
+
+    // Without the entries: the buyer of a second car gets its details, not the seller's entries.
+    await page.getByRole("button", { name: "Aggiungi un'auto" }).click();
+    await page.getByLabel(/Numero di telaio/).fill("ZFA31200000123456");
+    await page.getByLabel("Marca").fill("Fiat");
+    await page.getByLabel("Modello").fill("500");
+    await page.getByLabel("Data di immatricolazione").fill("2019-05-02");
+    await page.getByLabel("Chilometri attuali").fill("40000");
+    await page.getByRole("button", { name: "Salva l'auto" }).click();
+    await page.getByRole("button", { name: "Conferma e sigilla" }).click();
+    await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 });
+    await page.getByRole("button", { name: /Fiat 500/ }).click();
+    await page.getByRole("button", { name: "Nuova voce" }).click();
+    await page.getByLabel("Tipo").selectOption("note");
+    await page.getByLabel("Chilometri", { exact: true }).fill("40100");
+    await page.getByLabel(/Note/).fill("Nota privata del venditore");
+    await page.getByRole("button", { name: "Salva la voce" }).click();
+    await page.getByRole("button", { name: "Conferma e sigilla" }).click();
+    await page.getByText("Nota privata del venditore").waitFor({ timeout: 60000 });
+    await page.getByRole("button", { name: "Vendi o cedi" }).click();
+    await page.getByLabel(/Account di chi riceve/).fill(buyerAddr);
+    await page.getByLabel(/Non passare le mie voci/).check();
+    await page.getByRole("button", { name: "Controlla l'offerta" }).click();
+    await page.getByRole("button", { name: "Conferma e offri" }).click();
+    await page.getByText(/Offerta inviata/).waitFor({ timeout: 60000 });
+    assert(await page.getByText("Nota privata del venditore").isVisible(), "the seller still reads their own entries (earlier key) while the offer waits");
+    await buyer.goto(url);
+    await buyer.getByLabel("Password").fill("password del compratore");
+    await buyer.getByRole("button", { name: "Apri", exact: true }).click();
+    await buyer.getByRole("button", { name: /Fiat 500/ }).click();
+    await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
+    await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
+    await buyer.getByRole("button", { name: /Fiat 500/ }).click();
+    await buyer.locator(".entries").waitFor();
+    const story500 = (await buyer.locator(".entries").innerText()).replace(/\s+/g, " ");
+    assert(story500.includes("2 voci del proprietario precedente") && !story500.includes("Nota privata del venditore"), "without the entries: the buyer sees how many, not what they say: " + story500.slice(0, 160));
+    assert(story500.includes("Passaggio di proprietà") && story500.includes("Offerta a un altro account") && await buyer.getByText("Libretto di un privato").isVisible(), "the story names the offer and the change of owner; the car is a private owner's logbook, not \"created by you\"");
+    await buyer.screenshot({ path: path.join(SHOTS, "app-received.png"), fullPage: true });
+    await buyer.context().close();
+    await page.goto(url);
+    await page.getByLabel("Password").fill("una nuova password lunga");
+    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await page.getByRole("heading", { name: "Le mie auto" }).waitFor({ timeout: 30000 });
 
     // English, and no page scrolling sideways on the phone.
     await page.getByRole("button", { name: "English" }).click();
