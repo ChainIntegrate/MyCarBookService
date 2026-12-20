@@ -12,7 +12,7 @@ const ACC_TERMS = "https://account.chainintegrate.it/termini.html";
 
 module.exports = {
   it: {
-    legalUpdated: "Ultimo aggiornamento: 17 dicembre 2026.",
+    legalUpdated: "Ultimo aggiornamento: 20 dicembre 2026 (le foto nelle voci del libretto).",
     legalBack: "Torna a CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Termini di servizio",
@@ -42,7 +42,8 @@ module.exports = {
     pv4: `<ul>
       <li><b>Quando entri</b>: l'indirizzo del tuo account e la firma del messaggio di accesso. Il servizio verifica la firma e chiede al servizio degli account che l'account sia un ChainIntegrate Account; poi ti dà un cookie tecnico di sessione, valido al massimo 7 giorni. Base giuridica: esecuzione del servizio richiesto (art. 6.1.b GDPR).</li>
       <li><b>Quando aggiungi un'auto</b>: il numero di telaio, solo per calcolare il codice anonimo e rispondere subito. Non viene salvato, né scritto nei registri del server. Base: esecuzione del servizio.</li>
-      <li><b>Quando salvi una voce, una foto o un documento</b>: solo il contenuto già cifrato dal tuo dispositivo. Il servizio controlla che sia davvero cifrato (rifiuta tutto ciò che arriva in chiaro), lo archivia e annota l'indirizzo dell'account, il tipo di file, la dimensione e la data, per i limiti d'uso e per la pulizia dei file mai usati. Le foto vengono ripulite sul dispositivo da posizione e altri dati nascosti prima di essere cifrate. Base: esecuzione del servizio.</li>
+      <li><b>Quando salvi una voce o una foto</b>: solo il contenuto già cifrato dal tuo dispositivo. Il servizio controlla che sia davvero cifrato (rifiuta tutto ciò che arriva in chiaro), lo mette nell'archivio dei file (punto 5) e annota l'indirizzo dell'account, il tipo di file, la dimensione e la data, per i limiti d'uso e per la pulizia dei file mai usati. Base: esecuzione del servizio.</li>
+      <li><b>Le foto</b> (fino a 3 per voce, per esempio la fattura o lo scontrino; per ora solo immagini, non PDF): prima di lasciare il tuo dispositivo vengono ricodificate, così perdono la posizione, il modello del telefono, la data di scatto e gli altri dati nascosti, e poi cifrate con la chiave dell'auto. Fotografa solo ciò che serve: evita documenti con dati di altre persone.</li>
       <li><b>Quando confermi un'operazione</b> (aggiungere un'auto, una voce, offrirla o riceverla): la invia il servizio degli account (vedi la sua informativa). Per le aziende, gli interventi firmati vengono inviati dal servizio di CarTrace, che annota registro, tipo di operazione, riferimento e data. Base: esecuzione del servizio e legittimo interesse alla sicurezza (art. 6.1.f).</li>
       <li><b>L'indirizzo IP</b>: il servizio lo usa per limitare le richieste ripetute, solo in memoria, per circa un minuto; il server web lo registra come per ogni sito (punto 7). Base: legittimo interesse alla sicurezza.</li>
     </ul>Non usiamo i dati per altri scopi, non li vendiamo e non facciamo profilazione.`,
@@ -53,7 +54,8 @@ module.exports = {
       <li>quante voci e quanti interventi ha l'auto, e quando sono stati aggiunti;</li>
       <li>quale azienda ha registrato un intervento e con quale ruolo (officina, concessionario…): di un'azienda si vede quindi l'elenco dei codici anonimi delle auto su cui ha lavorato, con le date;</li>
       <li>per ogni voce e intervento, un sigillo dei chilometri (il valore non è leggibile, ma chi riceve la storia può verificare che non sia stato cambiato) e il riferimento al contenuto cifrato.</li>
-    </ul>Non sono pubblici, perché cifrati: telaio, targa, chilometri, tipo di lavori, importi, note, foto e documenti. I file cifrati sono conservati nell'archivio dei file di ChainIntegrate e raggiungibili dal loro riferimento, ma senza le chiavi restano illeggibili.<br><br>
+    </ul>Non sono pubblici, perché cifrati: telaio, targa, chilometri, tipo di lavori, importi, note, foto e documenti.<br><br>
+    <b>L'archivio dei file.</b> Schede, voci e foto, una volta cifrate, vanno nell'archivio dei file di ChainIntegrate. È un archivio condiviso: ogni file ha un indirizzo ricavato dal suo contenuto, chiunque conosca quell'indirizzo può scaricarlo, e altri server della stessa rete possono conservarne una copia. Per questo ci mettiamo solo file cifrati: chi li scarica ottiene dati illeggibili senza le chiavi, che restano a te. ChainIntegrate può togliere un file dal proprio archivio, ma non può garantire che sparisca da eventuali copie altrui, che restano comunque illeggibili.<br><br>
     Se preferisci discrezione, usa per le tue auto un account con un nome neutro e senza immagine.`,
     pv6t: "6 · Chi può leggere cosa",
     pv6: `<ul>
@@ -65,6 +67,7 @@ module.exports = {
     pv7t: "7 · Per quanto tempo",
     pv7: `<ul>
       <li>I file cifrati restano nell'archivio di ChainIntegrate finché il servizio esiste, anche se un'azienda chiude o non rinnova: la storia della tua auto non si perde. Se il servizio chiude, lo comunichiamo con almeno 60 giorni di anticipo, per permetterti di scaricare i tuoi dati.</li>
+      <li>Un file caricato per una voce che poi non hai sigillato (per esempio se hai annullato la conferma) può essere tolto dall'archivio dopo 48 ore.</li>
       <li>L'elenco dei file archiviati (punto 4) e il registro delle operazioni inviate per le aziende: finché il servizio è attivo; le operazioni inviate, nel dettaglio, 7 giorni.</li>
       <li>I contatori dei limiti d'uso: un giorno. Il cookie di sessione: al massimo 7 giorni, o finché esci.</li>
       <li>I registri tecnici dei server (eventi dei servizi, che non contengono contenuti né telai) e quelli del server web (indirizzo IP di chi apre il sito): al massimo 30 giorni.</li>
@@ -102,7 +105,7 @@ module.exports = {
     tm4t: "4 · Cosa scrivi tu",
     tm4: `<ul>
       <li>Ciò che registri deve essere vero: un intervento firmato da un'azienda dichiara un lavoro fatto e i chilometri letti in quel momento. Ne risponde chi lo firma.</li>
-      <li>Nelle note non scrivere dati di altre persone (nomi, telefoni, indirizzi) né contenuti illeciti o di cui non hai i diritti.</li>
+      <li>Nelle note e nelle foto non mettere dati di altre persone (nomi, telefoni, indirizzi) né contenuti illeciti o di cui non hai i diritti.</li>
       <li>Voci e interventi non si cancellano e non si modificano: si correggono con una nuova versione o, per un'azienda, con una correzione firmata, e la versione precedente resta nella storia. È ciò che rende la storia affidabile.</li>
     </ul>`,
     tm5t: "5 · Le auto, i passaggi e le contestazioni",
@@ -129,7 +132,7 @@ module.exports = {
   },
 
   en: {
-    legalUpdated: "Last updated: 17 December 2026.",
+    legalUpdated: "Last updated: 20 December 2026 (photos in the logbook's entries).",
     legalBack: "Back to CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Terms of service",
@@ -158,7 +161,8 @@ module.exports = {
     pv4: `<ul>
       <li><b>When you sign in</b>: your account's address and the signature of the sign-in message. The service checks the signature and asks the account service that the account is a ChainIntegrate Account; then it gives you a technical session cookie, valid for at most 7 days. Legal basis: performing the service requested (Art. 6.1.b GDPR).</li>
       <li><b>When you add a car</b>: the VIN, only to compute the anonymous code and answer at once. It is not stored, nor written to the server's logs. Basis: performing the service.</li>
-      <li><b>When you save an entry, a photo or a document</b>: only the content already encrypted by your device. The service checks that it really is encrypted (it refuses anything in clear), stores it and notes the account's address, the kind of file, its size and the date, for the usage limits and to clean up files never used. Photos are stripped on the device of location and other hidden data before they are encrypted. Basis: performing the service.</li>
+      <li><b>When you save an entry or a photo</b>: only the content already encrypted by your device. The service checks that it really is encrypted (it refuses anything in clear), puts it in the file archive (section 5) and notes the account's address, the kind of file, its size and the date, for the usage limits and to clean up files never used. Basis: performing the service.</li>
+      <li><b>Photos</b> (up to 3 per entry, for example the invoice or the receipt; for now pictures only, no PDF): before they leave your device they are re-encoded, so they lose the location, the phone's model, the time taken and other hidden data, and then encrypted with the car's key. Photograph only what is needed: avoid documents with other people's data.</li>
       <li><b>When you confirm an operation</b> (adding a car or an entry, offering or receiving a car): the account service sends it (see its policy). For businesses, signed services are sent by CarTrace's service, which notes the register, the kind of operation, a reference and the date. Basis: performing the service and the legitimate interest in security (Art. 6.1.f).</li>
       <li><b>The IP address</b>: the service uses it to limit repeated requests, in memory only, for about a minute; the web server logs it as for any site (section 7). Basis: legitimate interest in security.</li>
     </ul>The data is used for nothing else, never sold, and there is no profiling.`,
@@ -169,7 +173,8 @@ module.exports = {
       <li>how many entries and services the car has, and when they were added;</li>
       <li>which business recorded a service and in which role (workshop, dealer…): for a business, then, the list of the anonymous codes of the cars it worked on, with the dates, is visible;</li>
       <li>for each entry and service, a seal of the mileage (the value cannot be read, but whoever receives the story can check it was not changed) and the reference to the encrypted content.</li>
-    </ul>Not public, because encrypted: VIN, plate, mileage, kind of work, amounts, notes, photos and documents. The encrypted files are kept in ChainIntegrate's file archive and can be reached from their reference, but without the keys they stay unreadable.<br><br>
+    </ul>Not public, because encrypted: VIN, plate, mileage, kind of work, amounts, notes, photos and documents.<br><br>
+    <b>The file archive.</b> Details, entries and photos, once encrypted, go to ChainIntegrate's file archive. It is a shared archive: each file has an address derived from its content, anyone who knows that address can download it, and other servers of the same network may keep a copy. This is why we put only encrypted files there: whoever downloads them gets data that cannot be read without the keys, which stay with you. ChainIntegrate can remove a file from its own archive, but cannot guarantee it disappears from copies others may hold, which stay unreadable anyway.<br><br>
     If you prefer discretion, keep your cars in an account with a neutral name and no picture.`,
     pv6t: "6 · Who can read what",
     pv6: `<ul>
@@ -181,6 +186,7 @@ module.exports = {
     pv7t: "7 · For how long",
     pv7: `<ul>
       <li>The encrypted files stay in ChainIntegrate's archive as long as the service exists, even if a business closes or does not renew: your car's story is not lost. If the service closes, we will tell you at least 60 days in advance, so you can download your data.</li>
+      <li>A file uploaded for an entry you then did not seal (for example if you cancelled the confirmation) may be removed from the archive after 48 hours.</li>
       <li>The list of stored files (section 4) and the log of the operations sent for businesses: while the service runs; the operations sent, in detail, 7 days.</li>
       <li>The usage counters: one day. The session cookie: at most 7 days, or until you sign out.</li>
       <li>The servers' technical logs (the services' events, which hold no contents and no VINs) and the web server's logs (the IP address of whoever opens the site): at most 30 days.</li>
@@ -217,7 +223,7 @@ module.exports = {
     tm4t: "4 · What you write",
     tm4: `<ul>
       <li>What you record must be true: a service signed by a business states work done and the mileage read at that moment. Whoever signs it answers for it.</li>
-      <li>In the notes, do not write other people's data (names, phones, addresses), nor unlawful content or content you have no rights to.</li>
+      <li>In notes and photos, do not put other people's data (names, phones, addresses), nor unlawful content or content you have no rights to.</li>
       <li>Entries and services are neither deleted nor changed: they are corrected with a new version or, for a business, with a signed correction, and the earlier version stays in the story. This is what makes the story reliable.</li>
     </ul>`,
     tm5t: "5 · Cars, handovers and disputes",

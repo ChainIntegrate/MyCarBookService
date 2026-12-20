@@ -113,3 +113,18 @@ button:disabled { opacity: .55; cursor: wait; }
 .foot-by { color: var(--text); }
 .foot-links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .foot-copy { font-size: .8rem; }
+
+/* Photos */
+.photos-field { display: grid; gap: 8px; }
+.photos-field .label { color: var(--dim); font-size: .92rem; }
+.thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.thumb { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: #0b0f14; cursor: zoom-in; }
+.thumb:not([src]) { cursor: default; }
+.thumb.broken { cursor: default; opacity: .5; }
+.thumb-wrap { position: relative; }
+.thumb-x { position: absolute; top: -8px; right: -8px; min-height: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--text); border: 1px solid var(--line); line-height: 1; }
+.file-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border-radius: 999px; border: 1px dashed var(--line); color: var(--brand); font-weight: 650; cursor: pointer; justify-self: start; }
+.file-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, .88); display: grid; place-items: center; gap: 12px; padding: 16px; z-index: 10; cursor: zoom-out; }
+.lightbox img { max-width: 100%; max-height: 80vh; border-radius: 10px; }
+.details.changes s { text-decoration-thickness: 1px; }
