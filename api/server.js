@@ -7,6 +7,7 @@ const { createApp } = require("./lib/app");
 const { createChain } = require("./lib/chain");
 const { createAccountCheck } = require("./lib/accounts");
 const { createIpfs, createLedger } = require("./lib/ipfs");
+const { createProfiles } = require("./lib/profiles");
 const { redactor } = require("./lib/redact");
 
 const config = loadConfig();
@@ -17,6 +18,7 @@ const app = createApp({
   isAccount: createAccountCheck(config.accountCheck),
   ipfsAdd: createIpfs({ apiUrl: config.ipfsApi, auth: config.ipfsAuth }),
   ledger: createLedger(config.dataDir),
+  profiles: createProfiles({ url: config.profileIndex }),
 });
 (async () => {
   const id = Number((await provider.getNetwork()).chainId);

@@ -49,6 +49,7 @@ async function main() {
     const buyerKey = ethers.Wallet.createRandom();
     const buyerUp = await deploy("test", "MockUniversalProfile", [[buyerKey.address], [ADMIN_PERMS]]);
     const buyerAddr = await buyerUp.getAddress();
+    const otherMario = ethers.Wallet.createRandom().address; // another account with the same name, no logbook
     await provider.send("hardhat_setBalance", [buyerAddr, "0x56BC75E2D63100000"]);
     const factory = await deploy("service", "ServiceRegistryFactory", [await deployer.getAddress()]);
     const deployBlock = await provider.getBlockNumber();
@@ -85,6 +86,10 @@ async function main() {
       ipfsAdd: async (bytes) => { const cid = "Qm" + ethers.keccak256(bytes).slice(2, 46); files.set(cid, Buffer.from(bytes)); return cid; },
       ledger: { append() {} },
       log: { error: (...a) => console.log("api:", ...a) },
+      profiles: {
+        search: async (q) => (/mario/i.test(q) ? [{ address: buyerAddr, name: "Mario", tag: "@Mario#" + buyerAddr.slice(2, 6).toLowerCase(), picture: null }, { address: otherMario, name: "Mario", tag: "@Mario#" + otherMario.slice(2, 6).toLowerCase(), picture: null }] : []),
+        byAddress: async (a) => ({ address: a, name: a === buyerAddr ? "Mario" : "Simone", tag: (a === buyerAddr ? "@Mario#" : "@Simone#") + a.slice(2, 6).toLowerCase(), picture: null }),
+      },
     });
     await buildApp({ config: { rpc: "/api/rpc", chainId: 31337, vehicleRegistry: await vehicles.getAddress(), deployBlock, ipfsGateway: origin }, outDir: out });
 
@@ -345,17 +350,23 @@ async function main() {
     // The seller first tries an account with no logbook yet.
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
     await page.getByRole("button", { name: "Vendi o cedi" }).click();
-    await page.getByLabel(/Account di chi riceve/).fill(buyerAddr);
-    await page.getByRole("button", { name: "Controlla l'offerta" }).click();
-    await page.getByText(/non ha ancora un libretto CarTrace/).waitFor();
-    assert(true, "an account without a logbook cannot be offered a car yet (it has no key to receive it)");
+    await page.getByLabel(/Cerca chi riceve/).fill("Mario");
+    await page.getByRole("button", { name: "Cerca", exact: true }).click();
+    await page.locator(".people .person").first().waitFor();
+    assert(await page.locator(".people .person:disabled").count() === 2 && await page.getByText("Non ha ancora un libretto CarTrace").first().isVisible(), "searching by name: accounts without a CarTrace logbook are shown but cannot be chosen");
     await createKey(buyer, "password del compratore");
-    assert(await buyer.locator(".my-address code").innerText() === buyerAddr, "the buyer sees the address to give the seller");
+    const buyerTag = "@Mario#" + buyerAddr.slice(2, 6).toLowerCase();
+    assert((await buyer.locator(".my-name").innerText()).includes(buyerTag), "the buyer sees the name the seller will find: " + buyerTag);
 
-    await page.getByRole("button", { name: "Controlla l'offerta" }).click();
+    await page.getByRole("button", { name: "Cerca", exact: true }).click();
+    await page.locator(".people .person:not(:disabled)").first().waitFor();
+    assert(await page.locator(".people .person").count() === 2 && await page.locator(".people .person:not(:disabled)").count() === 1, "two accounts named Mario: only the one with a logbook can be chosen, the #abcd sets them apart");
+    await page.getByRole("button", { name: new RegExp(buyerTag) }).click();
+    await page.screenshot({ path: path.join(SHOTS, "app-search.png"), fullPage: true });
+    await page.getByRole("button", { name: `Controlla l'offerta a ${buyerTag}` }).click();
     await page.getByRole("heading", { name: "Controlla l'offerta prima di sigillarla" }).waitFor();
     const offerReview = (await page.locator("section.review").innerText()).replace(/\s+/g, " ");
-    assert(offerReview.includes(buyerAddr) && offerReview.includes("Passa anche le mie voci") && /anche se poi annulli/.test(offerReview), "the offer's review: the buyer, the entries handed over, that the buyer reads at once: " + offerReview.slice(0, 400));
+    assert(offerReview.includes(buyerTag) && offerReview.includes(buyerAddr) && offerReview.includes("Passa anche le mie voci") && /anche se poi annulli/.test(offerReview), "the offer's review: the buyer, the entries handed over, that the buyer reads at once: " + offerReview.slice(0, 400));
     let n0 = sent.length;
     await page.getByRole("button", { name: "Conferma e offri" }).click();
     await page.getByText(/computer o da un telefono amministratore/).waitFor({ timeout: 60000 });
@@ -408,9 +419,11 @@ async function main() {
     await page.getByRole("button", { name: "Conferma e sigilla" }).click();
     await page.getByText("Nota privata del venditore").waitFor({ timeout: 60000 });
     await page.getByRole("button", { name: "Vendi o cedi" }).click();
-    await page.getByLabel(/Account di chi riceve/).fill(buyerAddr);
+    await page.getByLabel(/Cerca chi riceve/).fill(buyerTag);
+    await page.getByRole("button", { name: "Cerca", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(buyerTag) }).click();
     await page.getByLabel(/Non passare le mie voci/).check();
-    await page.getByRole("button", { name: "Controlla l'offerta" }).click();
+    await page.getByRole("button", { name: `Controlla l'offerta a ${buyerTag}` }).click();
     await page.getByRole("button", { name: "Conferma e offri" }).click();
     await page.getByText(/Offerta inviata/).waitFor({ timeout: 60000 });
     assert(await page.getByText("Nota privata del venditore").isVisible(), "the seller still reads their own entries (earlier key) while the offer waits");

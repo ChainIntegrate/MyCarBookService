@@ -349,4 +349,30 @@ describe("CarTrace /api/", function () {
       expect(none.status).to.equal(404);
     });
   });
+
+  describe("finding who receives a car (/api/profiles)", () => {
+    it("searches the profile index and says who can receive a car (a logbook key)", async () => {
+      const C = require("../../site/lib/crypto");
+      const owner = await ctx.ownerUp.getAddress(), biz = await ctx.bizUp.getAddress();
+      const app = createApp({
+        config: { ...ctx.config, dataDir: ctx.dir }, chain: {}, isAccount: async () => true, ipfsAdd: async () => "", ledger: { append() {} }, log: { error() {} },
+        profiles: { search: async () => [{ address: owner, name: "Simone", tag: "@Simone#" + owner.slice(2, 6).toLowerCase(), picture: null }, { address: biz, name: "Officina", tag: "@Officina#x", picture: null }], byAddress: async (x) => ({ address: x, name: "Simone", tag: "@Simone#abcd", picture: null }) },
+      });
+      const server = app.server().listen(0, "127.0.0.1");
+      await new Promise((r) => server.once("listening", r));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const h = { "content-type": "application/json", "x-cartrace": "1", cookie: ctx.bizCookie };
+      const r = await (await fetch(base + "/api/profiles/search", { method: "POST", headers: h, body: JSON.stringify({ q: "Si" }) })).json();
+      const short = await fetch(base + "/api/profiles/search", { method: "POST", headers: h, body: JSON.stringify({ q: "S" }) });
+      const me = await (await fetch(base + "/api/profiles/me", { headers: h })).json();
+      const none = await fetch(base + "/api/profiles/search", { method: "POST", headers: { ...h, cookie: "" }, body: JSON.stringify({ q: "Simone" }) });
+      server.close();
+      // The owner made a logbook key earlier in these tests; the business did not, and is the one asking.
+      expect(r.profiles.map((p) => [p.name, p.canReceive, p.you])).to.deep.equal([["Simone", true, false], ["Officina", false, true]]);
+      expect(short.status).to.equal(400);
+      expect(me.tag).to.equal("@Simone#abcd");
+      expect(none.status).to.equal(401);
+      void C;
+    });
+  });
 });

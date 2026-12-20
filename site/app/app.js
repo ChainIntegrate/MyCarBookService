@@ -162,7 +162,7 @@ async function afterSignIn() {
 
 async function signOut() {
   try { await api("/api/session/end", {}); } catch { /* already out */ }
-  Object.assign(st, { account: null, me: null, keyRecord: null, privateKey: null, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
+  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
   render();
 }
 
@@ -352,6 +352,7 @@ async function loadCars() {
     const ids = await vehicles().tokenIdsOf(st.account);
     st.cars = await Promise.all(ids.map((tid) => readCar(tid, false)));
     st.offered = await offeredToMe();
+    if (!st.myProfile) { try { st.myProfile = await api("/api/profiles/me"); } catch { st.myProfile = null; } }
     st.view = "cars";
     st.busy = null;
     render();
@@ -479,21 +480,34 @@ async function confirmDetails() {
   } catch (e) { say(errorText(e)); }
 }
 
-/** The offer, checked before the review: the buyer's account and its public key (its logbook key). */
+/** Finding who receives the car by name (LUKSO's profile index, through CarTrace's server). */
+async function searchBuyer(form) {
+  const tx = t();
+  const q = form.q.value.trim();
+  if (q.length < 2) return say(tx.searchShort);
+  st.sellChosen = null;
+  try {
+    busy(tx.searching);
+    st.sellResults = (await api("/api/profiles/search", { q })).profiles;
+    st.busy = null;
+    if (!st.sellResults.length) st.msg = { text: tx.searchNone, cls: "warn" };
+    render();
+  } catch (e) { say(e.body && e.body.error === "profiles_unavailable" ? tx.searchUnavailable : errorText(e)); }
+}
+
+/** The offer, checked before the review: the chosen account and its public key (its logbook key). */
 async function sellCar(form) {
   const tx = t();
-  const to = form.to.value.trim();
-  if (!isAddress(to)) return say(tx.badBuyer);
-  const buyer = getAddress(to);
-  if (buyer === st.account) return say(tx.buyerIsYou);
+  const p = st.sellChosen;
+  if (!p) return say(tx.chooseBuyer);
   let publicKey;
   try {
     busy(tx.loading);
-    ({ publicKey } = await api("/api/keys/public", { account: buyer }));
+    ({ publicKey } = await api("/api/keys/public", { account: p.address }));
     st.busy = null;
   } catch (e) { return say(e.status === 404 ? tx.buyerNoKey : errorText(e)); }
   const withEntries = form.withEntries.value !== "no";
-  st.review = { type: "sell", back: "sell", values: { buyer, publicKey, withEntries } };
+  st.review = { type: "sell", back: "sell", values: { buyer: p.address, profile: p, publicKey, withEntries } };
   st.view = "review";
   render();
 }
@@ -749,8 +763,7 @@ function viewCars() {
     (st.offered || []).length ? h("div", { class: "offered" }, h("h3", {}, tx.offeredToYou),
       h("ul", { class: "cars" }, st.offered.map((c) => h("li", {}, h("button", { type: "button", class: "car offer", onclick: () => { st.msg = null; st.receiving = c; st.view = "receive"; render(); } },
         h("span", { class: "car-name" }, carName(c)), h("span", { class: "car-sub" }, tx.offeredHint), statusTag(c)))))) : null,
-    h("div", { class: "my-address" }, h("span", { class: "dim small" }, tx.yourAddress), h("code", {}, st.account),
-      btn(tx.copy, () => { try { navigator.clipboard.writeText(st.account); st.msg = { text: tx.copied, cls: "ok" }; render(); } catch { /* not allowed */ } }, "ghost small")));
+    st.myProfile ? h("div", { class: "my-name" }, h("span", { class: "dim small" }, tx.yourName), profileChip(st.myProfile, h("small", {}, tx.yourNameHint))) : null);
 }
 
 function viewAdd() {
@@ -790,7 +803,7 @@ function viewCar() {
     c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
     c.key && c.details ? h("div", { class: "car-actions" },
       btn(tx.editDetails, () => { st.msg = null; st.view = "editCar"; render(); }, "link"),
-      c.pending === ZERO_ADDRESS ? btn(tx.sell, () => { st.msg = null; st.view = "sell"; render(); }, "link") : null) : null,
+      c.pending === ZERO_ADDRESS ? btn(tx.sell, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.view = "sell"; render(); }, "link") : null) : null,
     c.pending !== ZERO_ADDRESS ? h("div", { class: "pending" }, h("p", {}, tx.offerPending(c.pending)), btn(tx.cancelOffer, cancelOffer, "ghost small")) : null,
     c.key ? viewStats(c) : null,
     h("div", { class: "row" }, h("h3", {}, tx.story), c.key ? btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small") : null),
@@ -860,15 +873,22 @@ function viewReviewDetails(r) {
     h("div", { class: "actions" }, btn(tx.sealIt, confirmDetails, "primary"), btn(tx.edit, () => { st.msg = null; st.view = "editCar"; render(); }, "ghost")));
 }
 
+/** A profile as LUKSO shows it: its picture (or its initial) and "@name#abcd". */
+function profileChip(p, extra) {
+  const img = p.picture ? h("img", { src: GATEWAY + p.picture.slice(7), alt: "", class: "avatar", onerror: (e) => { e.target.replaceWith(h("span", { class: "avatar letter" }, (p.name || "#").slice(0, 1).toUpperCase())); } })
+    : h("span", { class: "avatar letter" }, (p.name || "#").slice(0, 1).toUpperCase());
+  return h("span", { class: "chip" }, img, h("span", { class: "chip-text" }, h("b", {}, p.tag), extra || null));
+}
+
 function viewReviewSell(r) {
   const tx = t();
   const v = r.values;
   return h("section", { class: "panel review" },
     h("h2", {}, tx.reviewSellTitle), h("p", { class: "dim" }, carName(st.car)),
     h("p", { class: "forever" }, tx.reviewSellForever),
-    h("dl", { class: "details" },
-      h("dt", {}, tx.buyer), h("dd", {}, v.buyer),
-      h("dt", {}, tx.withEntriesLabel), h("dd", {}, v.withEntries ? tx.withEntriesYes : tx.withEntriesNo)),
+    h("p", { class: "dim small" }, tx.buyer),
+    h("div", { class: "chosen" }, profileChip(v.profile, h("small", { class: "mono" }, v.buyer))),
+    h("dl", { class: "details" }, h("dt", {}, tx.withEntriesLabel), h("dd", {}, v.withEntries ? tx.withEntriesYes : tx.withEntriesNo)),
     h("p", { class: "dim" }, v.withEntries ? tx.sellWithEntriesNote : tx.sellWithoutEntriesNote),
     h("h3", { class: "sub" }, tx.reviewPublic),
     h("p", { class: "dim" }, tx.publicSell),
@@ -878,14 +898,19 @@ function viewReviewSell(r) {
 
 function viewSell() {
   const tx = t();
+  const results = st.sellResults || [];
   return h("section", { class: "panel" }, h("h2", {}, tx.sellTitle), h("p", { class: "dim" }, carName(st.car)),
     h("p", { class: "dim" }, tx.sellLead),
+    form(searchBuyer,
+      h("label", {}, tx.searchBuyer, h("div", { class: "search" }, h("input", { type: "search", name: "q", placeholder: tx.searchPlaceholder, autocapitalize: "none", spellcheck: "false", required: true }), h("button", { type: "submit", class: "small", disabled: st.busy ? true : null }, tx.search)), h("span", { class: "hint" }, tx.searchHint))),
+    results.length ? h("ul", { class: "people" }, results.map((p) => h("li", {},
+      h("button", { type: "button", class: "person" + (st.sellChosen && st.sellChosen.address === p.address ? " chosen" : ""), disabled: p.canReceive ? null : true, onclick: () => { st.sellChosen = p; st.msg = null; render(); } },
+        profileChip(p, h("small", {}, p.you ? tx.thisIsYou : p.canReceive ? tx.canReceive : tx.cannotReceive)))))) : null,
     form(sellCar,
-      field(tx.buyerAddress, { type: "text", name: "to", placeholder: "0x…", spellcheck: "false", autocapitalize: "none", required: true }, tx.buyerHint),
       h("fieldset", { class: "choice" }, h("legend", {}, tx.withEntriesLabel),
         h("label", { class: "radio" }, h("input", { type: "radio", name: "withEntries", value: "yes", checked: true }), h("span", {}, h("b", {}, tx.withEntriesYes), h("small", {}, tx.withEntriesYesHint))),
         h("label", { class: "radio" }, h("input", { type: "radio", name: "withEntries", value: "no" }), h("span", {}, h("b", {}, tx.withEntriesNo), h("small", {}, tx.withEntriesNoHint)))),
-      submit(tx.reviewOffer)),
+      h("button", { type: "submit", class: "primary", disabled: st.busy || !st.sellChosen ? true : null }, st.sellChosen ? tx.reviewOfferTo(st.sellChosen.tag) : tx.chooseBuyerFirst)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
 }
 
