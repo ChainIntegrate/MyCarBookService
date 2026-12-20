@@ -277,8 +277,10 @@ the owner's data has its own key, as a business's register (GasTrace §5):
   stay.
 
 **The car key.** One AES-256 key per car and **epoch** (`car:1`, `car:2`, …), random, made by the owner's app:
-- the car's details (make, model, trim, year, plate, VIN, registration date, photo's reference…) and every entry are
-  encrypted with it; a new epoch starts when the owner hands the car over **without** their personal entries, so the
+- the car's details (make, model, trim, year, plate, VIN, registration date, how the car came to its owner,
+  photo's reference…) and every entry are encrypted with it; `since` is `{ how: "new", date: <registration>, km: 0 }`
+  or `{ how: "used", date: <purchase>, km: <km at purchase> }` (decision of 20 December 2026): the owner's distances
+  and cost per km start there, and a dealer delivering a new car writes `{ how: "new", date: <delivery>, km }`; a new epoch starts when the owner hands the car over **without** their personal entries, so the
   buyer gets the new epoch's key and not the old one;
 - it reaches its holders wrapped: ECDH-ES with an ephemeral P-256 key against the recipient's public key, HKDF-SHA256
   (info `cartrace:wrap:v1`, the recipient's key id), AES-256-GCM: `{ kid, epk, iv, ct }` where `kid` is the
