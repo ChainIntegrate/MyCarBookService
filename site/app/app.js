@@ -139,6 +139,7 @@ async function signIn() {
     const signature = await p.request({ method: "personal_sign", params: [ch.message, account] });
     await api("/api/session", { message: ch.message, ticket: ch.ticket, signature });
     st.provider = p;
+    st.connected = true;
     await afterSignIn();
   } catch (e) {
     if (e.body && e.body.error === "not_an_account") return say(t().notAnAccount);
@@ -213,7 +214,7 @@ async function resumeWork() {
 async function signOut() {
   try { await api("/api/session/end", {}); } catch { /* already out */ }
   await device.forget();
-  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, drafts: {}, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
+  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, connected: false, drafts: {}, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
   render();
 }
 
@@ -459,6 +460,13 @@ async function send(data) {
   if (!st.provider) st.provider = await findAccount();
   if (!st.provider) throw new Error(t().noAccount);
   busy(t().confirmAccount);
+  // A page opened with an earlier session (the cookie) has not asked the account yet: the account sends only for a
+  // page that asked eth_requestAccounts, and only for the account signed in here.
+  if (!st.connected) {
+    const [account] = await st.provider.request({ method: "eth_requestAccounts" });
+    if (!account || getAddress(account) !== st.account) throw new Error(t().otherAccount);
+    st.connected = true;
+  }
   const hash = await st.provider.request({ method: "eth_sendTransaction", params: [{ from: st.account, to: CONFIG.vehicleRegistry, data, value: "0x0" }] });
   busy(t().sealing);
   for (let i = 0; i < 120; i++) {

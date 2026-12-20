@@ -122,7 +122,13 @@ async function main() {
         throw Object.assign(new Error("unsupported"), { code: 4200 });
       });
       await ctx.addInitScript(() => {
-        const provider = { request: ({ method, params }) => window.__account(method, params).catch((e) => { throw Object.assign(new Error(e.message), { code: /admin_only/.test(e.message) ? 4100 : undefined }); }) };
+        // Like the real account: a page must ask eth_requestAccounts before sending (each page load starts unconnected).
+        let connected = false;
+        const provider = { request: async ({ method, params }) => {
+          if (method === "eth_requestAccounts") connected = true;
+          if (method === "eth_sendTransaction" && !connected) throw Object.assign(new Error("Connect ChainIntegrate Account to this site first (eth_requestAccounts)."), { code: 4100 });
+          return window.__account(method, params).catch((e) => { throw Object.assign(new Error(e.message), { code: /admin_only/.test(e.message) ? 4100 : undefined }); });
+        } };
         window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info: { uuid: "ci", name: "ChainIntegrate Account", icon: "", rdns: "it.chainintegrate.account" }, provider }) })));
       });
       return pg;
