@@ -51,7 +51,7 @@ function uploadMessage({ domain, register, contentHash, nonce, validUntil }) {
   return ["CarTrace upload", `Site: ${domain}`, `Register: ${ethers.getAddress(register)}`, `Content: ${contentHash}`, `Nonce: ${nonce}`, `Valid until: ${validUntil}`].join("\n");
 }
 
-function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = console, fetchImpl = fetch }) {
+function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = console, fetchImpl = fetch, profiles = null }) {
   const L = config.limits;
   // Nothing logged may carry the node's URL and key (ethers writes the request URL into its errors).
   const hide = redactor(config.rpc);
@@ -182,6 +182,26 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
     const k = keys.get(body.account);
     if (!k) throw new HttpError(404, "no_key");
     return { account: ethers.getAddress(body.account), publicKey: k.current.publicKey };
+  };
+
+  // Finding who receives a car by name (LUKSO's profile index, through this server): each result says whether it can
+  // receive a car, that is, whether it has a CarTrace logbook key.
+  routes["POST /api/profiles/search"] = async ({ req, body }) => {
+    const s = sessionOf(req);
+    const q = body && typeof body.q === "string" ? body.q.trim() : "";
+    if (q.length < 2 || q.length > 80) throw new HttpError(400, "bad_request", { problem: "q" });
+    if (!profiles) throw new HttpError(503, "profiles_unavailable");
+    if (!minute(`profiles:${s.account}`, 30)) throw new HttpError(429, "rate_limited");
+    let found;
+    try { found = await profiles.search(q); } catch (e) { log.error("profiles:", e.message); throw new HttpError(503, "profiles_unavailable"); }
+    return { profiles: found.slice(0, 10).map((p) => ({ ...p, you: p.address === s.account, canReceive: p.address !== s.account && Boolean(keys.get(p.address)) })) };
+  };
+  routes["GET /api/profiles/me"] = async ({ req }) => {
+    const s = sessionOf(req);
+    let p = null;
+    if (profiles) { try { p = await profiles.byAddress(s.account); } catch (e) { log.error("profiles:", e.message); } }
+    const { tagOf } = require("./profiles");
+    return p || { address: s.account, name: "", tag: tagOf(s.account, ""), picture: null };
   };
 
   routes["POST /api/rpc"] = async ({ body, ip }) => {

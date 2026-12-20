@@ -33,6 +33,8 @@ function loadConfig(file = process.env.CARTRACE_API_CONFIG || path.join(__dirnam
     sessionKey: secret(c.sessionKeyFile, "sessionKeyFile"),
     accountCheck: { url: c.accountCheck.url || "https://account.chainintegrate.it/api/account/check", key: secret(c.accountCheck.keyFile, "accountCheck.keyFile") },
     dataDir: abs(c.dataDir),
+    // LUKSO's profile index, to find an account by name (lib/profiles.js).
+    profileIndex: c.profileIndex || "https://envio.lukso-mainnet.universal.tech/v1/graphql",
     limits: {
       perIpPerMinute: 30,
       rpcPerIpPerMinute: 120, // /api/rpc, the operator page's readings

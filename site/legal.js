@@ -12,7 +12,7 @@ const ACC_TERMS = "https://account.chainintegrate.it/termini.html";
 
 module.exports = {
   it: {
-    legalUpdated: "Ultimo aggiornamento: 20 dicembre 2026 (le foto nelle voci del libretto).",
+    legalUpdated: "Ultimo aggiornamento: 20 dicembre 2026 (le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto).",
     legalBack: "Torna a CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Termini di servizio",
@@ -44,6 +44,7 @@ module.exports = {
       <li><b>Quando aggiungi un'auto</b>: il numero di telaio, solo per calcolare il codice anonimo e rispondere subito. Non viene salvato, né scritto nei registri del server. Base: esecuzione del servizio.</li>
       <li><b>Quando salvi una voce o una foto</b>: solo il contenuto già cifrato dal tuo dispositivo. Il servizio controlla che sia davvero cifrato (rifiuta tutto ciò che arriva in chiaro), lo mette nell'archivio dei file (punto 5) e annota l'indirizzo dell'account, il tipo di file, la dimensione e la data, per i limiti d'uso e per la pulizia dei file mai usati. Base: esecuzione del servizio.</li>
       <li><b>Le foto</b> (fino a 3 per voce, per esempio la fattura o lo scontrino; per ora solo immagini, non PDF): prima di lasciare il tuo dispositivo vengono ricodificate, così perdono la posizione, il modello del telefono, la data di scatto e gli altri dati nascosti, e poi cifrate con la chiave dell'auto. Fotografa solo ciò che serve: evita documenti con dati di altre persone.</li>
+      <li><b>Quando cerchi chi riceve un'auto</b>: il nome che scrivi, che il server di CarTrace cerca nell'indice pubblico dei profili degli account (punto 8), e l'elenco dei risultati, con l'indicazione di chi ha già un libretto CarTrace. Nulla viene conservato. Base: esecuzione del servizio.</li>
       <li><b>Quando confermi un'operazione</b> (aggiungere un'auto, una voce, offrirla o riceverla): la invia il servizio degli account (vedi la sua informativa). Per le aziende, gli interventi firmati vengono inviati dal servizio di CarTrace, che annota registro, tipo di operazione, riferimento e data. Base: esecuzione del servizio e legittimo interesse alla sicurezza (art. 6.1.f).</li>
       <li><b>L'indirizzo IP</b>: il servizio lo usa per limitare le richieste ripetute, solo in memoria, per circa un minuto; il server web lo registra come per ogni sito (punto 7). Base: legittimo interesse alla sicurezza.</li>
     </ul>Non usiamo i dati per altri scopi, non li vendiamo e non facciamo profilazione.`,
@@ -77,6 +78,7 @@ module.exports = {
     pv8: `<ul>
       <li><b>Il servizio degli account</b> di ChainIntegrate (account.chainintegrate.it), per verificare che chi entra abbia un ChainIntegrate Account e per inviare le operazioni che confermi.</li>
       <li><b>I server di ChainIntegrate</b> che leggono e scrivono l'archivio pubblico e conservano i file cifrati. Le pagine di CarTrace leggono l'archivio passando dal server di CarTrace: il tuo indirizzo IP non arriva ad altri.</li>
+      <li><b>L'indice pubblico dei profili degli account</b> (lo stesso usato dai visualizzatori dei profili), per trovare per nome chi riceve un'auto: riceve il nome cercato dal server di CarTrace, non il tuo indirizzo IP.</li>
       <li><b>Un fornitore di hosting</b>, che custodisce i server per conto di ChainIntegrate senza accedere ai dati.</li>
       <li><b>La posta elettronica</b>: avvisi tecnici a ChainIntegrate, e alle aziende l'avviso quando inizia la cessione del loro registro, agli indirizzi che l'azienda ha indicato. Nessun contenuto delle auto.</li>
     </ul>`,
@@ -132,7 +134,7 @@ module.exports = {
   },
 
   en: {
-    legalUpdated: "Last updated: 20 December 2026 (photos in the logbook's entries).",
+    legalUpdated: "Last updated: 20 December 2026 (photos in the logbook's entries, finding by name whoever receives a car).",
     legalBack: "Back to CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Terms of service",
@@ -163,6 +165,7 @@ module.exports = {
       <li><b>When you add a car</b>: the VIN, only to compute the anonymous code and answer at once. It is not stored, nor written to the server's logs. Basis: performing the service.</li>
       <li><b>When you save an entry or a photo</b>: only the content already encrypted by your device. The service checks that it really is encrypted (it refuses anything in clear), puts it in the file archive (section 5) and notes the account's address, the kind of file, its size and the date, for the usage limits and to clean up files never used. Basis: performing the service.</li>
       <li><b>Photos</b> (up to 3 per entry, for example the invoice or the receipt; for now pictures only, no PDF): before they leave your device they are re-encoded, so they lose the location, the phone's model, the time taken and other hidden data, and then encrypted with the car's key. Photograph only what is needed: avoid documents with other people's data.</li>
+      <li><b>When you look for whoever receives a car</b>: the name you type, which CarTrace's server looks up in the public index of the accounts' profiles (section 8), and the list of results, showing who already has a CarTrace logbook. Nothing is kept. Basis: performing the service.</li>
       <li><b>When you confirm an operation</b> (adding a car or an entry, offering or receiving a car): the account service sends it (see its policy). For businesses, signed services are sent by CarTrace's service, which notes the register, the kind of operation, a reference and the date. Basis: performing the service and the legitimate interest in security (Art. 6.1.f).</li>
       <li><b>The IP address</b>: the service uses it to limit repeated requests, in memory only, for about a minute; the web server logs it as for any site (section 7). Basis: legitimate interest in security.</li>
     </ul>The data is used for nothing else, never sold, and there is no profiling.`,
@@ -196,6 +199,7 @@ module.exports = {
     pv8: `<ul>
       <li><b>ChainIntegrate's account service</b> (account.chainintegrate.it), to check that whoever signs in has a ChainIntegrate Account and to send the operations you confirm.</li>
       <li><b>ChainIntegrate's servers</b> that read and write the public archive and keep the encrypted files. CarTrace's pages read the archive through CarTrace's server: your IP address reaches no one else.</li>
+      <li><b>The public index of the accounts' profiles</b> (the one profile viewers use), to find by name whoever receives a car: it gets the name searched from CarTrace's server, not your IP address.</li>
       <li><b>A hosting provider</b>, which keeps the servers on ChainIntegrate's behalf without accessing the data.</li>
       <li><b>E-mail</b>: technical alerts to ChainIntegrate, and to businesses the alert when a handover of their register starts, at the addresses the business gave. No car contents.</li>
     </ul>`,
