@@ -13,6 +13,8 @@ h3 { font-size: 1.05rem; margin: 0; }
 .brand { color: var(--text); display: flex; align-items: baseline; gap: 4px; min-width: 0; } .brand:hover { text-decoration: none; }
 .logo { font-size: 1.2rem; font-weight: 750; } .logo b { color: var(--brand); }
 .top-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.brand .dim { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) { .brand .dim { display: none; } } /* on a phone: the name alone, beside the buttons */
 .hero { padding: 36px 0 12px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 16px; }
 .panel h2 { margin-bottom: 8px; }
@@ -89,6 +91,13 @@ button:disabled { opacity: .55; cursor: wait; }
 .kind-track { height: 10px; background: #0b0f14; border-radius: 999px; overflow: hidden; }
 .kind-bar { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), #7be3ee); border-radius: 999px; }
 .kinds b { font-variant-numeric: tabular-nums; font-weight: 650; }
+.kind-more { grid-column: 1 / -1; color: var(--dim); font-size: .78rem; margin-top: -4px; }
+.period-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.period-box h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.period-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 12px; }
+.period-controls .period { margin: 0; max-width: none; }
+.period-controls .period:first-child { grid-column: 1 / -1; }
+@media (min-width: 560px) { .period-controls { grid-template-columns: repeat(4, 1fr); } .period-controls .period:first-child { grid-column: auto; } }
 .entries li.registration { border-style: dashed; background: transparent; }
 
 /* The details stacked on a phone: each value under its label (a VIN stays on one line). */

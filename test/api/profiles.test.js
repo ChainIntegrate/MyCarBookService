@@ -14,10 +14,10 @@ describe("finding an account by name (api/lib/profiles.js)", () => {
       calls.push({ url, query, variables });
       const rows = [
         { id: a.toLowerCase(), name: "Mario", profileImages: [{ width: 32, url: "ipfs://Qm" + "S".repeat(44) }, { width: 256, url: "ipfs://Qm" + "B".repeat(44) }] },
-        { id: b.toLowerCase(), name: "Mario", profileImages: [{ width: 256, url: "https://elsewhere.example/x.png" }] },
+        { id: ethers.getAddress(b), name: "Mario", profileImages: [{ width: 256, url: "https://elsewhere.example/x.png" }] },
       ];
       if (/search_profiles/.test(query)) return { ok: true, json: async () => ({ data: { search_profiles: rows } }) };
-      return { ok: true, json: async () => ({ data: { Profile: rows.filter((r) => r.id === variables.address) } }) };
+      return { ok: true, json: async () => ({ data: { Profile: rows.filter((r) => variables.ids.includes(r.id)) } }) };
     },
   });
 
@@ -34,6 +34,7 @@ describe("finding an account by name (api/lib/profiles.js)", () => {
     expect(calls.at(-1).variables).to.deep.equal({ search: "Mario" });
     expect((await index.search("@Mario#9fb1")).map((p) => p.address)).to.deep.equal([ethers.getAddress(b)]);
     expect((await index.search(a)).map((p) => p.tag)).to.deep.equal(["@Mario#4a26"]);
+    expect((await index.byAddress(b.toLowerCase())).tag).to.equal("@Mario#9fb1"); // kept checksummed by the index
     expect(await index.search("#")).to.deep.equal([]);
   });
 });

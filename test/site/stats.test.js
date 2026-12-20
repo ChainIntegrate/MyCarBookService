@@ -38,10 +38,37 @@ describe("car statistics (site/app/stats.js)", () => {
     expect(y.years).to.deep.equal(["2026", "2025"]);
     expect(y.monthly.map((m) => m.key)).to.deep.equal(["2025-01", "2025-02", "2025-03", "2025-04", "2025-05", "2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12"]);
     expect(y.spentPeriod).to.equal(10000);
-    expect(y.byKind).to.deep.equal([{ kind: "fuel", cents: 10000 }]);
+    expect(y.byKind).to.deep.equal([{ kind: "fuel", cents: 10000, count: 2, last: "2025-11-02", share: 1 }]);
     const l = carStats(list, { now: NOW });
     expect(l.monthly[0].key).to.equal("2026-01");
     expect(l.spentPeriod).to.equal(20000);
+  });
+  it("dates chosen by the owner: the period's figures, months or years, a kind alone", () => {
+    const list = [
+      { data: { kind: "start", date: "2024-01-10", km: 1000 }, sealOk: true },
+      e("2024-02-01", 1500, { litres: 30, costCents: 5000 }),
+      { data: { kind: "service", date: "2024-06-15", km: 4000, costCents: 30000 }, sealOk: true },
+      e("2024-09-01", 6000, { litres: 30, costCents: 5500 }),
+      { data: { kind: "km", date: "2024-10-01", km: 6500 }, sealOk: true },
+      e("2026-03-01", 20000, { litres: 30, costCents: 6000 }),
+    ];
+    const s = carStats(list, { now: NOW, period: { from: "2024-02-01", to: "2024-10-31" } });
+    expect(s.range).to.deep.equal({ from: "2024-02-01", to: "2024-10-31" });
+    expect(s.unit).to.equal("month");
+    expect(s.monthly.map((m) => m.key)).to.deep.equal(["2024-02", "2024-03", "2024-04", "2024-05", "2024-06", "2024-07", "2024-08", "2024-09", "2024-10"]);
+    expect([s.spentPeriod, s.spentPeriodAll, s.kmPeriod, s.entriesPeriod]).to.deep.equal([40500, 40500, 5000, 4]);
+    expect(s.costPerKmPeriod).to.equal(40500 / 5000);
+    expect(s.byKind.map((k) => [k.kind, k.count, k.cents, k.last])).to.deep.equal([["service", 1, 30000, "2024-06-15"], ["fuel", 2, 10500, "2024-09-01"], ["km", 1, 0, "2024-10-01"]]);
+    expect(s.byKind[0].share).to.be.closeTo(30000 / 40500, 1e-9);
+    // Only the fuel: the chart and the period's spending; the summary by kind still lists every kind.
+    const f = carStats(list, { now: NOW, period: { from: "2024-02-01", to: "2024-10-31" }, kind: "fuel" });
+    expect(f.spentPeriod).to.equal(10500);
+    expect(f.monthly.find((m) => m.key === "2024-06").cents).to.equal(0);
+    expect(f.byKind).to.have.length(3);
+    // Over 24 months the columns are years; dates given the wrong way round are swapped.
+    const w = carStats(list, { now: NOW, period: { from: "2026-12-18", to: "2024-01-01" } });
+    expect(w.unit).to.equal("year");
+    expect(w.monthly.map((m) => [m.key, m.cents])).to.deep.equal([["2024", 40500], ["2025", 0], ["2026", 6000]]);
   });
   it("km per year since the registration, and the next inspection by the Italian rule", () => {
     const list = [e("2026-12-01", 30000)];

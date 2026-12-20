@@ -238,7 +238,7 @@ async function main() {
     assert((await page.getByLabel(/Note/).inputValue()) === "" && (await page.getByLabel(/Spesa/).inputValue()) === "", "after a save, the next entry's form starts empty");
     await page.getByRole("button", { name: "Indietro" }).click();
     // Statistics: 800 km over 40 days, € 106,10, 63 litres; consumption from the second refuelling over 600 km.
-    const tiles = (await page.locator(".tiles").innerText()).replace(/\s+/g, " ");
+    const tiles = (await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
     assert(tiles.includes("800 km percorsi") && tiles.includes("€ 106,10 spesa totale") && tiles.includes("€ 0,13 costo al km") && tiles.includes("€ 1,68 prezzo medio al litro") && tiles.includes("5,5 l/100 km consumo medio"),
       "statistics: km driven, total spent, cost per km, price per litre, consumption: " + tiles);
     assert(tiles.includes("km all'anno dall'immatricolazione") && /revisione scaduta: controlla/.test(tiles), "tiles: km per year since registration, the inspection overdue (4 years after March 2021)");
@@ -250,6 +250,20 @@ async function main() {
     const yearCaption = await page.locator(".chart figcaption").nth(1).innerText();
     assert(yearBars === 12 && /€ 106,10|€ 56,10/.test(yearCaption), "a chosen year shows its 12 months and its total: " + yearCaption.replace(/\s+/g, " "));
     await page.locator("select[name=statsPeriod]").selectOption("last12");
+    // Dates of the owner's choice, and one kind: the period's figures, its chart and the summary by kind.
+    await page.locator("select[name=statsPeriod]").selectOption("custom");
+    await page.locator("input[name=statsFrom]").fill(day(-45));
+    await page.locator("input[name=statsFrom]").dispatchEvent("change");
+    await page.locator("input[name=statsTo]").fill(day(-20));
+    await page.locator("input[name=statsTo]").dispatchEvent("change");
+    const custom = (await page.locator(".period-box").innerText()).replace(/\s+/g, " ");
+    assert(custom.includes("€ 50,00 spesa nel periodo") && custom.includes("1 voci nel periodo") && custom.includes("Riepilogo per tipo") && /1 voce · 100% · ultima il/.test(custom),
+      "dates of one's choice: only the refuelling 40 days ago counts, with its summary by kind: " + custom.slice(0, 300));
+    await page.locator("select[name=statsPeriod]").selectOption("last12");
+    await page.locator("select[name=statsKind]").selectOption("fuel");
+    const fuelOnly = (await page.locator(".period-box").innerText()).replace(/\s+/g, " ");
+    assert(fuelOnly.includes("€ 106,10 spesa per rifornimento") && fuelOnly.includes("Spesa per mese · Rifornimento"), "one kind alone: its spending and its chart: " + fuelOnly.slice(0, 200));
+    await page.locator("select[name=statsKind]").selectOption("all");
     const vinBox = await page.locator(".details dd").first().boundingBox();
     assert(vinBox && vinBox.height < 30, "on a phone the VIN stays on one line, under its label");
     assert(await page.locator("footer a[href='https://www.chainintegrate.it/']").count() === 1 && await page.locator("footer a[href='https://account.chainintegrate.it/']").count() === 1, "the footer: a service by Chain Integrate, the account, privacy, terms, contacts");
@@ -261,7 +275,7 @@ async function main() {
     await addEntry({ kind: "note", date: "2020-06-01", km: 100 });
     const story2 = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
     assert(story2.includes("Questa voce ha una data precedente all'immatricolazione: controllala."), "an entry dated before the registration is flagged: " + story2.slice(-300));
-    assert((await page.locator(".tiles").innerText()).replace(/\s+/g, " ").includes("800 km percorsi"), "a flagged entry does not change the statistics");
+    assert((await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ").includes("800 km percorsi"), "a flagged entry does not change the statistics");
     // A photo of the receipt: re-encoded on the device without its hidden data, encrypted, shown back in the story.
     const zlib = require("zlib");
     const pngChunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32 ? zlib.crc32(td) >>> 0 : 0); return Buffer.concat([len, td, crc]); };
@@ -348,8 +362,11 @@ async function main() {
     await page.getByRole("button", { name: "Indietro" }).click();
     const kept = await page.evaluate(() => new Promise((r) => { const q = indexedDB.open("cartrace"); q.onsuccess = () => { const g = q.result.transaction("device").objectStore("device").get("key"); g.onsuccess = () => r({ type: g.result && g.result.privateKey && g.result.privateKey.type, extractable: g.result && g.result.privateKey && g.result.privateKey.extractable, keys: Object.keys(g.result || {}).sort().join() }); }; }));
     assert(kept.type === "private" && kept.extractable === false && kept.keys === "account,privateKey,publicKey,until", "the device keeps the key as one the browser cannot export, with its account and end time: " + JSON.stringify(kept));
+    const copies = await page.evaluate(async () => (await (await caches.open("cartrace-files")).keys()).length);
+    assert(copies >= 5, "the encrypted files already read are kept on the device, for a page reopened by the phone: " + copies);
     await page.getByRole("button", { name: "Esci" }).click();
     await page.getByText("Sei uscito.").waitFor();
+    assert(!(await page.evaluate(() => caches.has("cartrace-files"))), "signing out erases the files' copies");
     await page.getByRole("button", { name: "Entra con ChainIntegrate Account" }).click();
     await page.getByRole("heading", { name: "Apri il tuo libretto" }).waitFor({ timeout: 30000 });
     assert(true, "signing out closes the logbook on the device: the password is asked again");

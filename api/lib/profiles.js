@@ -13,8 +13,9 @@ const SEARCH = `query SearchProfiles($search: String!) {
     profileImages(where: { error: { _is_null: true } }, order_by: { width: asc }) { width url }
   }
 }`;
-const BY_ADDRESS = `query GetProfile($address: String!) {
-  Profile(where: { id: { _eq: $address } }) {
+// The index may keep an address in lower case or checksummed: both are asked.
+const BY_ADDRESS = `query GetProfile($ids: [String!]!) {
+  Profile(where: { id: { _in: $ids } }, limit: 1) {
     id
     name
     profileImages(where: { error: { _is_null: true } }, order_by: { width: asc }) { width url }
@@ -62,7 +63,7 @@ function createProfiles({ url = DEFAULT_URL, fetchImpl = fetch } = {}) {
       return m[2] ? out.filter((p) => p.address.slice(2).toLowerCase().startsWith(m[2].toLowerCase())) : out;
     },
     async byAddress(address) {
-      const data = await query(BY_ADDRESS, { address: address.toLowerCase() });
+      const data = await query(BY_ADDRESS, { ids: [address.toLowerCase(), ethers.getAddress(address)] });
       return shape((data.Profile || [])[0]) || shape({ id: address });
     },
   };
