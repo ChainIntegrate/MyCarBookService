@@ -220,6 +220,23 @@ async function decryptFile(raw, bytes) {
   return JSON.parse(td.decode(await open(await aesKey(raw), f, `cartrace:v1:${f.kid}`)));
 }
 
+/**
+ * An encrypted photo or document for /api/files (purpose "file"): "CTF1" + 12-byte IV + AES-256-GCM of the bytes,
+ * bound to the car key's name (`cartrace:v1:<kid>:file`). The entry that lists it names the key.
+ */
+async function encryptBlob(raw, kid, bytes) {
+  if (!/^[A-Za-z0-9:_.-]{1,64}$/.test(kid)) throw new Error("kid");
+  const iv = rand(12);
+  const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv, additionalData: te.encode(`cartrace:v1:${kid}:file`) }, await aesKey(raw), bytes));
+  const out = new Uint8Array(4 + 12 + ct.length);
+  out.set(te.encode("CTF1"), 0); out.set(iv, 4); out.set(ct, 16);
+  return out;
+}
+async function decryptBlob(raw, kid, bytes) {
+  if (bytes.length < 32 || td.decode(bytes.subarray(0, 4)) !== "CTF1") throw new Error("not a CarTrace file");
+  return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: bytes.subarray(4, 16), additionalData: te.encode(`cartrace:v1:${kid}:file`) }, await aesKey(raw), bytes.subarray(16)));
+}
+
 // ------------------------------------------------------------------ the mileage seal and the file's fingerprint
 
 const newSalt = () => hexlify(rand(32));
@@ -230,6 +247,6 @@ const fileHash = (bytes) => keccak256(bytes);
 module.exports = {
   PBKDF2_ITER, MAX_KEYS, b64, unb64, keyId,
   createLogbookKey, unlockWithPassword, unlockWithRecovery, changePassword, recoveryEntropy,
-  newCarKey, wrapFor, unwrapMine, encryptFile, decryptFile, parseFile,
+  newCarKey, wrapFor, unwrapMine, encryptFile, decryptFile, parseFile, encryptBlob, decryptBlob,
   newSalt, kmCommitment, fileHash,
 };

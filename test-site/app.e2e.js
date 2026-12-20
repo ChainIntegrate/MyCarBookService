@@ -177,7 +177,7 @@ async function main() {
     await page.getByText("Inizio del libretto su CarTrace").waitFor();
     assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").isVisible() && await page.getByText("Dalla scheda dell'auto.").isVisible(), "the car's details open with the owner's key: VIN, plate, and the registration in the story");
     assert(await page.getByText("✓ Chilometri sigillati e verificati").isVisible(), "the starting mileage's seal matches the public record");
-    async function addEntry({ kind = "fuel", date, km, cost, litres, note }) {
+    async function addEntry({ kind = "fuel", date, km, cost, litres, note, photo }) {
       await page.getByRole("button", { name: "Nuova voce" }).click();
       await page.getByLabel("Tipo").selectOption(kind);
       await page.getByLabel("Data", { exact: true }).fill(date);
@@ -185,6 +185,7 @@ async function main() {
       if (cost) await page.getByLabel(/Spesa/).fill(cost);
       if (litres) await page.getByLabel(/Litri/).fill(litres);
       if (note) await page.getByLabel(/Note/).fill(note);
+      if (photo) { await page.locator("input[type=file]").setInputFiles(photo); await page.locator(".photos-field img.thumb").first().waitFor(); }
       await page.getByRole("button", { name: "Salva la voce" }).click();
       await page.getByRole("heading", { name: "Controlla la voce prima di sigillarla" }).waitFor();
       const before = sent.length;
@@ -227,6 +228,62 @@ async function main() {
     const story2 = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
     assert(story2.includes("Questa voce ha una data precedente all'immatricolazione: controllala."), "an entry dated before the registration is flagged: " + story2.slice(-300));
     assert((await page.locator(".tiles").innerText()).replace(/\s+/g, " ").includes("800 km percorsi"), "a flagged entry does not change the statistics");
+    // A photo of the receipt: re-encoded on the device without its hidden data, encrypted, shown back in the story.
+    const zlib = require("zlib");
+    const pngChunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32 ? zlib.crc32(td) >>> 0 : 0); return Buffer.concat([len, td, crc]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(64, 0); ihdr.writeUInt32BE(48, 4); ihdr[8] = 8; ihdr[9] = 2;
+    const raw = Buffer.alloc((64 * 3 + 1) * 48); for (let y = 0; y < 48; y++) for (let x = 0; x < 64; x++) { const o = y * (64 * 3 + 1) + 1 + x * 3; raw[o] = x * 4; raw[o + 1] = y * 5; raw[o + 2] = 200; }
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk("IHDR", ihdr), pngChunk("tEXt", Buffer.from("Comment\0SECRET-GPS-45.4642N-9.1900E")), pngChunk("IDAT", zlib.deflateSync(raw)), pngChunk("IEND", Buffer.alloc(0))]);
+    const blobsBefore = [...files.values()].filter((b) => b.subarray(0, 4).toString() === "CTF1").length;
+    await addEntry({ kind: "service", date: day(-2), km: 11950, cost: "120,00", note: "Tagliando", photo: { name: "ricevuta.png", mimeType: "image/png", buffer: png } });
+    const blobs = [...files.values()].filter((b) => b.subarray(0, 4).toString() === "CTF1");
+    assert(blobs.length === blobsBefore + 1 && !blobs.some((b) => b.includes(Buffer.from("SECRET-GPS")) || b.includes(Buffer.from("IHDR"))), "the photo is stored encrypted: no image, no hidden text in clear");
+    const shown = page.locator(".entries img.thumb.ready").first();
+    await shown.waitFor({ timeout: 30000 });
+    // Opened as the owner would: the password opens the logbook key, which opens the car key, which opens the photo.
+    const C = require("../site/lib/crypto");
+    const keyRec = JSON.parse(fs.readFileSync(path.join(dataDir, "keys", upAddr.toLowerCase() + ".json"), "utf8")).versions.at(-1).record;
+    const ownerKey2 = await C.unlockWithPassword(keyRec, PASSWORD);
+    const detailsFile = [...files.values()].find((b) => { try { return Array.isArray(C.parseFile(b).keys); } catch { return false; } });
+    const carKey = await C.unwrapMine(C.parseFile(detailsFile).keys, ownerKey2, keyRec.publicKey);
+    const photoPlain = Buffer.from(await C.decryptBlob(carKey, "car:1", new Uint8Array(blobs.at(-1))));
+    const w = await shown.evaluate((img) => img.naturalWidth);
+    assert(photoPlain[0] === 0xff && photoPlain[1] === 0xd8 && !photoPlain.includes(Buffer.from("SECRET-GPS")) && w === 64, "the photo: re-encoded as JPEG on the device, its hidden text gone, shown back in the story");
+    await shown.click();
+    await page.locator(".lightbox img").waitFor();
+    await page.locator(".lightbox").click();
+    assert(await page.locator(".lightbox").count() === 0, "a photo opens large and closes");
+
+    // A new version of the details: the review shows what changes; the story keeps the update.
+    await page.getByRole("button", { name: "Modifica la scheda" }).click();
+    await page.getByLabel(/Versione/).fill("1.2 Easy");
+    await page.getByLabel(/Targa/).fill("ab999zz");
+    await page.getByRole("button", { name: "Controlla le modifiche" }).click();
+    await page.getByRole("heading", { name: "Controlla la nuova versione della scheda" }).waitFor();
+    const changes = (await page.locator("section.review").innerText()).replace(/\s+/g, " ");
+    assert(changes.includes("AB123CD → AB999ZZ") && changes.includes("— → 1.2 Easy") && !changes.includes("Marca"), "the details' review shows only what changes, old → new: " + changes.slice(0, 200));
+    const sentBefore = sent.length;
+    await page.getByRole("button", { name: "Conferma e sigilla" }).click();
+    await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 });
+    await page.locator(".entries").waitFor();
+    assert(sent.length === sentBefore + 1 && (await page.getByText("AB999ZZ").isVisible()) && (await page.getByRole("heading", { name: "Fiat Panda 1.2 Easy" }).isVisible()), "the new version is sealed (one operation) and shown");
+    assert(await page.getByText("Scheda aggiornata").isVisible(), "the story keeps the update");
+
+    // The same car again: the review says it is already in the logbook.
+    await page.getByRole("button", { name: /Le mie auto/ }).click();
+    await page.getByRole("button", { name: "Aggiungi un'auto" }).click();
+    await page.getByLabel(/Numero di telaio/).fill(VIN);
+    await page.getByLabel("Marca").fill("Fiat");
+    await page.getByLabel("Modello").fill("Panda");
+    await page.getByLabel("Data di immatricolazione").fill("2021-03-15");
+    await page.getByLabel("Chilometri attuali").fill("12000");
+    await page.getByRole("button", { name: "Salva l'auto" }).click();
+    await page.getByRole("heading", { name: "Controlla l'auto prima di sigillarla" }).waitFor();
+    assert(await page.getByText(/Questa auto è già nel tuo libretto/).isVisible(), "adding a car already in the logbook is flagged in the review");
+    await page.getByRole("button", { name: "Modifica" }).click();
+    await page.getByRole("button", { name: "Indietro" }).click();
+    await page.getByRole("button", { name: /Fiat Panda/ }).click();
+    await page.locator(".entries").waitFor();
     await page.screenshot({ path: path.join(SHOTS, "app-car.png"), fullPage: true });
 
     // Coming back: the session stays, the key asks for the password.

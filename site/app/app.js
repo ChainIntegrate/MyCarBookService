@@ -22,6 +22,7 @@ const VEHICLES_ABI = [
   "function getDataForTokenId(bytes32, bytes32) view returns (bytes)",
   "function vehicleOf(bytes32) view returns (tuple(bytes32 vehicleId, address issuer, uint8 issuerRole, uint64 mintedAt))",
   "function statusOf(bytes32) view returns (uint8)",
+  "function verifiedTokenOf(bytes32) view returns (bytes32)",
   "function mint(bytes32 vehicleId, bytes32 contentHash, bytes recordRef)",
   "function updateRecord(bytes32 tokenId, bytes32 contentHash, bytes recordRef)",
   "function logEntry(bytes32 tokenId, bytes32 kmCommitment, bytes32 contentHash, bytes entryRef)",
@@ -274,8 +275,15 @@ async function readCar(tokenId, full) {
     car.key = await C.unwrapMine(file.keys, st.privateKey, st.keyRecord.publicKey);
     if (!car.key) throw new Error("no key");
     car.kid = file.kid;
+    car.wraps = file.keys; // kept as they are in a new version of the details
     car.details = await C.decryptFile(car.key, bytes);
   } catch { car.unreadable = true; }
+  // The details' later versions, each at the time it was sealed (the block's time).
+  car.updates = [];
+  for (const l of recordEvents.filter((x) => x.name === "VehicleRecordUpdated")) {
+    const b = await reader.getBlock(l.blockNumber).catch(() => null);
+    if (b) car.updates.push({ date: new Date(b.timestamp * 1000).toISOString().slice(0, 10), blockNumber: l.blockNumber });
+  }
   if (full && car.key) {
     for (const l of logs.filter((x) => x.name === "EntryLogged")) {
       const e = { blockNumber: l.blockNumber, holder: l.args.holder, kmCommitment: l.args.kmCommitment, data: null, sealOk: false };
@@ -331,11 +339,11 @@ async function openCar(tokenId) {
 // ------------------------------------------------------------------ writing
 
 /** Stores an encrypted file: { ref, hash }. */
-async function store(bytes) {
+async function store(bytes, purpose = "data") {
   busy(t().storing);
   let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  const r = await api("/api/files", { purpose: "data", data: btoa(s) });
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  const r = await api("/api/files", { purpose, data: btoa(s) });
   if (r.keccak256 !== C.fileHash(bytes)) throw new Error("fingerprint");
   return { ref: r.uri, hash: r.keccak256 };
 }
@@ -356,7 +364,7 @@ async function send(data) {
 }
 
 /** The car form, checked, then the review: nothing is stored or sent before "Confirm and seal". */
-function addCar(form) {
+async function addCar(form) {
   const tx = t();
   const vin = form.vin.value.toUpperCase().replace(/[\s.-]/g, "");
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return say(tx.badVin);
@@ -367,9 +375,55 @@ function addCar(form) {
   const year = Number(registered.slice(0, 4));
   const km = Number(form.km.value);
   if (!Number.isInteger(km) || km < 0 || km > 5000000) return say(tx.badKm);
-  st.review = { type: "car", back: "add", values: { vin, make, model, trim: form.trim.value.trim(), year, registered, plate: form.plate.value.trim().toUpperCase(), km }, vinWarning: vinCheck(vin) === "mismatch" };
+  // The car's anonymous code now, so the review can say whether the car is already in the logbook or already
+  // certified (then it cannot be added: it is received from whoever holds it).
+  let vehicleId, certified = false;
+  try {
+    busy(tx.loading);
+    ({ vehicleId } = await api("/api/vehicle-id", { vin }));
+    certified = (await vehicles().verifiedTokenOf(vehicleId)) !== ZERO32;
+    st.busy = null;
+  } catch (e) { return say(errorText(e)); }
+  const duplicate = st.cars.some((c) => c.vehicleId === vehicleId);
+  st.review = { type: "car", back: "add", values: { vin, vehicleId, make, model, trim: form.trim.value.trim(), year, registered, plate: form.plate.value.trim().toUpperCase(), km }, vinWarning: vinCheck(vin) === "mismatch", duplicate, certified };
   st.view = "review";
   render();
+}
+
+/** A new version of the car's details: the same key and holders, the VIN unchanged (it is the car). */
+function editDetails(form) {
+  const tx = t();
+  const old = st.car.details;
+  const make = form.make.value.trim(), model = form.model.value.trim();
+  if (!make || !model) return say(tx.needMake);
+  const registered = form.registered.value;
+  if (registered && (!/^\d{4}-\d{2}-\d{2}$/.test(registered) || registered < "1900-01-01" || Date.parse(registered) > Date.now() + 86400000)) return say(tx.badRegistered);
+  const next = { ...old, make, model, trim: form.trim.value.trim(), plate: form.plate.value.trim().toUpperCase() };
+  if (registered) { next.registered = registered; next.year = Number(registered.slice(0, 4)); }
+  const fields = ["make", "model", "trim", "registered", "plate"];
+  const changes = fields.filter((f) => String(old[f] || "") !== String(next[f] || "")).map((f) => [f, old[f] || "", next[f] || ""]);
+  if (!changes.length) return say(tx.noChanges, "warn");
+  st.review = { type: "details", back: "editCar", values: next, changes };
+  st.view = "review";
+  render();
+}
+
+async function confirmDetails() {
+  const tx = t();
+  st.msg = null;
+  try {
+    busy(tx.encrypting);
+    const details = { ...st.review.values, updated: new Date().toISOString() };
+    const file = await C.encryptFile(st.car.key, st.car.kid, details, st.car.wraps);
+    const rec = await store(file);
+    await send(IV.encodeFunctionData("updateRecord", [st.car.tokenId, rec.hash, toUtf8Bytes(rec.ref)]));
+    doneWith("editCar");
+    st.view = "car";
+    st.review = null;
+    await openCar(st.car.tokenId);
+    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" };
+    render();
+  } catch (e) { say(errorText(e)); }
 }
 
 async function confirmCar() {
@@ -378,7 +432,7 @@ async function confirmCar() {
   st.msg = null;
   try {
     busy(tx.encrypting);
-    const { vehicleId } = await api("/api/vehicle-id", { vin: v.vin });
+    const vehicleId = v.vehicleId;
     const key = C.newCarKey();
     const details = { v: 1, vin: v.vin, make: v.make, model: v.model, trim: v.trim, year: v.year, registered: v.registered, plate: v.plate, created: new Date().toISOString() };
     const file = await C.encryptFile(key, "car:1", details, [await C.wrapFor(st.keyRecord.publicKey, key)]);
@@ -397,8 +451,48 @@ async function confirmCar() {
   } catch (e) { say(errorText(e)); }
 }
 
-async function writeEntry(tokenId, key, kid, entry) {
+const MAX_PHOTOS = 3;
+const ZERO32 = "0x" + "0".repeat(64);
+
+/** A photo re-encoded on the device: JPEG at most 1600 px, without its metadata (position, camera, date). */
+async function reencode(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale)), hh = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = hh;
+  canvas.getContext("2d").drawImage(bmp, 0, 0, w, hh);
+  bmp.close && bmp.close();
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return { bytes, w, h: hh, url: URL.createObjectURL(blob) };
+}
+
+async function addPhotos(input) {
+  const tx = t();
+  const files = [...input.files];
+  input.value = "";
+  st.photos = st.photos || [];
+  for (const f of files) {
+    if (st.photos.length >= MAX_PHOTOS) { say(tx.maxPhotos(MAX_PHOTOS), "warn"); break; }
+    if (!/^image\//.test(f.type)) { say(tx.notAPhoto, "warn"); continue; }
+    try { st.photos.push(await reencode(f)); } catch { say(tx.notAPhoto, "warn"); }
+  }
+  render();
+}
+function removePhoto(i) { const [p] = st.photos.splice(i, 1); if (p) URL.revokeObjectURL(p.url); render(); }
+
+async function writeEntry(tokenId, key, kid, entry, photos = []) {
   busy(t().encrypting);
+  // The photos first: each encrypted with the car key and stored; the entry lists them.
+  if (photos.length) {
+    entry.photos = [];
+    for (const p of photos) {
+      const rec = await store(await C.encryptBlob(key, kid, p.bytes), "file");
+      entry.photos.push({ ref: rec.ref, hash: rec.hash, type: "image/jpeg", w: p.w, h: p.h });
+    }
+    busy(t().encrypting);
+  }
   const salt = C.newSalt();
   const file = await C.encryptFile(key, kid, { v: 1, ...entry, salt });
   const rec = await store(file);
@@ -428,7 +522,9 @@ async function confirmEntry() {
   const tx = t();
   st.msg = null;
   try {
-    await writeEntry(st.car.tokenId, st.car.key, st.car.kid, st.review.values);
+    await writeEntry(st.car.tokenId, st.car.key, st.car.kid, st.review.values, st.photos || []);
+    for (const p of st.photos || []) URL.revokeObjectURL(p.url);
+    st.photos = [];
     doneWith("entry");
     st.view = "car";
     st.review = null;
@@ -532,15 +628,21 @@ function viewCar() {
   // The registration, from the car's details (not a sealed entry), at its place in the story.
   const story = c.entries.slice();
   if (d.registered) story.unshift({ registration: true, data: { date: d.registered } });
+  for (const u of c.updates || []) story.push({ update: true, data: { date: u.date }, blockNumber: u.blockNumber });
+  const day = (e) => (e.data && e.data.date) || "9999-12-31";
+  story.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : (a.blockNumber || 0) - (b.blockNumber || 0)));
   return h("section", {},
     btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"),
     h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c)),
     c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
+    c.key && c.details ? btn(tx.editDetails, () => { st.msg = null; st.view = "editCar"; render(); }, "link") : null,
     c.key ? viewStats(c) : null,
-    h("div", { class: "row" }, h("h3", {}, tx.story), c.key ? btn(tx.newEntry, () => { st.msg = null; st.view = "entry"; render(); }, "primary small") : null),
+    h("div", { class: "row" }, h("h3", {}, tx.story), c.key ? btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small") : null),
     story.length
       ? h("ul", { class: "entries" }, story.slice().reverse().map((e) => h("li", { class: e.registration ? "registration" : null },
-          e.registration
+          e.update
+            ? [h("div", { class: "entry-head" }, h("b", {}, tx.detailsUpdated), h("span", { class: "dim" }, fmtDate(e.data.date))), h("p", { class: "dim small" }, tx.detailsUpdatedNote)]
+            : e.registration
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.registration), h("span", { class: "dim" }, fmtDate(e.data.date))), h("p", { class: "dim small" }, tx.registrationNote)]
             : e.data
             ? [h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
@@ -549,7 +651,8 @@ function viewCar() {
                e.down ? h("p", { class: "warn small" }, tx.kmDown(e.down, Number(e.data.km))) : null,
                e.beforeRegistration ? h("p", { class: "warn small" }, tx.beforeRegistration) : null,
                e.data.costCents !== undefined || e.data.litres !== undefined ? h("div", { class: "dim small" }, [e.data.costCents !== undefined ? tx.money(e.data.costCents) : null, e.data.litres !== undefined ? `${tx.num(e.data.litres, 2)} l` : null, e.data.litres && e.data.costCents ? `${tx.money(e.data.costCents / e.data.litres)}/l` : null].filter(Boolean).join(" · ")) : null,
-               e.data.note ? h("p", { class: "note" }, e.data.note) : null]
+               e.data.note ? h("p", { class: "note" }, e.data.note) : null,
+               Array.isArray(e.data.photos) && e.data.photos.length ? h("div", { class: "thumbs" }, e.data.photos.map((p) => h("img", { alt: "", class: "thumb", "data-ref": p.ref, "data-hash": p.hash, "data-kid": c.kid, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null]
             : h("span", { class: "dim" }, tx.unreadable))))
       : h("p", { class: "empty" }, tx.noEntries));
 }
@@ -560,6 +663,7 @@ function viewReview() {
   const r = st.review;
   if (!r) return st.car ? viewCar() : viewCars();
   const v = r.values;
+  if (r.type === "details") return viewReviewDetails(r);
   const rows = r.type === "car"
     ? [[tx.vin.replace(/ \(.*\)$/, ""), v.vin], [tx.make, v.make], [tx.model, v.model], [tx.trim.replace(/ \(.*\)$/, ""), v.trim], [tx.registered, fmtDate(v.registered)], [tx.plate.replace(/ \(.*\)$/, ""), v.plate], [tx.startKm, tx.lastKm(v.km)]]
     : [[tx.kind, tx.kinds[v.kind] || v.kind], [tx.date, fmtDate(v.date)], [tx.km, tx.lastKm(v.km)], [tx.cost.replace(/ \(.*\)$/, ""), v.costCents !== undefined ? tx.money(v.costCents) : ""], [tx.litres.replace(/ \(.*\)$/, ""), v.litres !== undefined ? tx.num(v.litres, 2) : ""], [tx.note.replace(/ \(.*\)$/, ""), v.note]];
@@ -568,14 +672,69 @@ function viewReview() {
     r.type === "car" ? null : h("p", { class: "dim" }, carName(st.car)),
     h("p", { class: "forever" }, tx.reviewForever),
     r.vinWarning ? h("p", { class: "warn" }, tx.vinCheck) : null,
+    r.duplicate ? h("p", { class: "warn" }, tx.alreadyInLogbook) : null,
+    r.certified ? h("p", { class: "msg err" }, tx.alreadyCertified) : null,
     h("h3", { class: "sub" }, tx.reviewPrivate),
     h("dl", { class: "details" }, rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => [h("dt", {}, k), h("dd", {}, String(val))])),
+    r.type === "entry" && (st.photos || []).length ? h("div", { class: "thumbs" }, st.photos.map((p) => h("img", { src: p.url, alt: "", class: "thumb" }))) : null,
     h("h3", { class: "sub" }, tx.reviewPublic),
     h("p", { class: "dim" }, r.type === "car" ? tx.publicCar : tx.publicEntry),
     h("p", { class: "dim small" }, tx.reviewConfirms(r.type === "car" ? 2 : 1)),
     h("div", { class: "actions" },
-      btn(tx.sealIt, r.type === "car" ? confirmCar : confirmEntry, "primary"),
+      r.certified ? null : btn(tx.sealIt, r.type === "car" ? confirmCar : confirmEntry, "primary"),
       btn(tx.edit, () => { st.msg = null; st.view = r.back; render(); }, "ghost")));
+}
+
+function viewReviewDetails(r) {
+  const tx = t();
+  const label = { make: tx.make, model: tx.model, trim: tx.trim.replace(/ \(.*\)$/, ""), registered: tx.registered, plate: tx.plate.replace(/ \(.*\)$/, "") };
+  const show = (f, v) => (f === "registered" && v ? fmtDate(v) : v || "—");
+  return h("section", { class: "panel review" },
+    h("h2", {}, tx.reviewDetailsTitle), h("p", { class: "dim" }, carName(st.car)),
+    h("p", { class: "forever" }, tx.reviewDetailsForever),
+    h("h3", { class: "sub" }, tx.reviewPrivate),
+    h("dl", { class: "details changes" }, r.changes.map(([f, a, b]) => [h("dt", {}, label[f]), h("dd", {}, h("s", { class: "dim" }, show(f, a)), " → ", h("b", {}, show(f, b)))])),
+    h("h3", { class: "sub" }, tx.reviewPublic),
+    h("p", { class: "dim" }, tx.publicDetails),
+    h("p", { class: "dim small" }, tx.reviewConfirms(1)),
+    h("div", { class: "actions" }, btn(tx.sealIt, confirmDetails, "primary"), btn(tx.edit, () => { st.msg = null; st.view = "editCar"; render(); }, "ghost")));
+}
+
+function viewEditCar() {
+  const tx = t();
+  const d = st.car.details;
+  return h("section", { class: "panel" }, h("h2", {}, tx.editTitle), h("p", { class: "dim" }, carName(st.car)),
+    h("dl", { class: "details" }, h("dt", {}, tx.vin.replace(/ \(.*\)$/, "")), h("dd", {}, d.vin)),
+    h("p", { class: "dim small" }, tx.vinFixed),
+    form(editDetails,
+      h("div", { class: "grid2" },
+        field(tx.make, { type: "text", name: "make", maxlength: "40", value: d.make, required: true }),
+        field(tx.model, { type: "text", name: "model", maxlength: "60", value: d.model, required: true }),
+        field(tx.trim, { type: "text", name: "trim", maxlength: "60", value: d.trim || "" }),
+        field(tx.registered, { type: "date", name: "registered", min: "1900-01-01", max: new Date().toISOString().slice(0, 10), value: d.registered || "" }, d.registered ? null : tx.registeredMissing),
+        field(tx.plate, { type: "text", name: "plate", maxlength: "12", value: d.plate || "", autocapitalize: "characters" })),
+      submit(tx.reviewChanges)),
+    btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
+}
+
+// ------------------------------------------------------------------ photos in the story
+
+const photoUrls = new Map(); // ref -> object URL, for this page's life
+/** Opens the photos on screen (fetched, checked against their fingerprint, decrypted with the car key). */
+async function loadPhotos() {
+  const imgs = [...document.querySelectorAll("img[data-ref]")];
+  for (const img of imgs) {
+    const ref = img.getAttribute("data-ref");
+    try {
+      if (!photoUrls.has(ref)) {
+        const bytes = await fetchFile(ref, img.getAttribute("data-hash"));
+        const plain = await C.decryptBlob(st.car.key, img.getAttribute("data-kid"), bytes);
+        photoUrls.set(ref, URL.createObjectURL(new Blob([plain], { type: "image/jpeg" })));
+      }
+      img.src = photoUrls.get(ref);
+      img.classList.add("ready");
+    } catch { img.classList.add("broken"); img.alt = t().photoUnreadable; }
+  }
 }
 
 // ------------------------------------------------------------------ statistics and charts
@@ -685,6 +844,11 @@ function viewEntry() {
         field(tx.cost, { type: "text", name: "cost", inputmode: "decimal" }),
         field(tx.litres, { type: "text", name: "litres", inputmode: "decimal" }, tx.litresHint)),
       h("label", {}, tx.note, h("textarea", { name: "note", rows: "3", maxlength: "1000" }), h("span", { class: "hint" }, tx.noteHint)),
+      h("div", { class: "photos-field" },
+        h("span", { class: "label" }, tx.photos),
+        (st.photos || []).length ? h("div", { class: "thumbs" }, st.photos.map((p, i) => h("span", { class: "thumb-wrap" }, h("img", { src: p.url, alt: "", class: "thumb" }), h("button", { type: "button", class: "thumb-x", "aria-label": tx.removePhoto, onclick: () => removePhoto(i) }, "×")))) : null,
+        (st.photos || []).length < MAX_PHOTOS ? h("label", { class: "file-btn" }, tx.addPhoto, h("input", { type: "file", accept: "image/*", multiple: true, onchange: (e) => addPhotos(e.target) })) : null,
+        h("span", { class: "hint" }, tx.photosHint)),
       submit(tx.saveEntry)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
 }
@@ -709,7 +873,7 @@ function render() {
   keepDraft();
   document.documentElement.lang = st.lang;
   document.title = tx.title;
-  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview };
+  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview, editCar: viewEditCar };
   document.getElementById("app").replaceChildren(...[
     h("header", { class: "top" },
       h("a", { class: "brand", href: "/" }, h("span", { class: "logo" }, "Car", h("b", {}, "Trace")), h("span", { class: "dim" }, " · " + tx.brandSub)),
@@ -719,6 +883,7 @@ function render() {
     st.msg ? h("div", { class: "msg " + st.msg.cls, role: "status" }, st.msg.text) : null,
     h("main", {}, (views[st.view] || viewStart)()),
     st.busy ? h("div", { class: "busy", role: "status" }, h("span", { class: "spin" }), st.busy) : null,
+    st.lightbox ? h("div", { class: "lightbox", role: "dialog", onclick: () => { st.lightbox = null; render(); } }, h("img", { src: st.lightbox, alt: "" }), h("button", { type: "button", class: "ghost small" }, t().close)) : null,
     h("footer", { class: "foot" },
       h("p", { class: "foot-by" }, h("span", { class: "logo small" }, "Car", h("b", {}, "Trace")), " · ", tx.serviceBy, " ", h("a", { href: "https://www.chainintegrate.it/", rel: "noopener" }, "Chain Integrate")),
       h("p", { class: "foot-links" },
@@ -731,6 +896,7 @@ function render() {
   ].filter(Boolean));
   restoreDraft();
   st.shown = st.view;
+  if (st.view === "car" && st.car && st.car.key) loadPhotos();
 }
 
 window.addEventListener("DOMContentLoaded", async () => {

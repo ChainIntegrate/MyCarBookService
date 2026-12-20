@@ -73,6 +73,17 @@ describe("owners' encryption (site/lib/crypto.js)", function () {
     expect(C.fileHash(entry)).to.equal(ethers.keccak256(entry));
   });
 
+  it("encrypts a photo as an opaque file /api/ accepts, bound to its key's name", async () => {
+    const car = C.newCarKey();
+    const photo = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 200 }, (_, i) => i % 256)]);
+    const blob = await C.encryptBlob(car, "car:1", photo);
+    expect(new TextDecoder().decode(blob.subarray(0, 4))).to.equal("CTF1");
+    expect(checkPayload("file", Buffer.from(blob)).ok).to.equal(true);
+    expect(Buffer.from(blob).includes(Buffer.from([0xff, 0xd8, 0xff]))).to.equal(false);
+    expect(await C.decryptBlob(car, "car:1", blob)).to.deep.equal(photo);
+    await C.decryptBlob(car, "car:2", blob).then(() => { throw new Error("opened"); }, () => {});
+  });
+
   it("binds a file to its key's name: a file moved to another epoch does not open", async () => {
     const car = C.newCarKey();
     const f = JSON.parse(new TextDecoder().decode(await C.encryptFile(car, "car:1", { a: 1 })));
