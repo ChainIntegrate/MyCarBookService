@@ -34,7 +34,8 @@ module.exports = {
         <li><strong>Numero di telaio</strong> (17 caratteri, sul libretto di circolazione alla voce E). Non viene mai pubblicato: l'auto è riconosciuta da un codice anonimo che ne deriva. Se il controllo del telaio non torna, CarTrace te lo segnala.</li>
         <li><strong>Marca, modello</strong> e, se vuoi, l'allestimento.</li>
         <li><strong>Data di immatricolazione</strong> (voce B del libretto di circolazione): da qui partono la storia dell'auto, i chilometri all'anno e la scadenza della revisione.</li>
-        <li><strong>Targa</strong> e <strong>chilometri attuali</strong>.</li>
+        <li><strong>Targa</strong> e <strong>chilometri di oggi</strong>, quelli che leggi sul contachilometri: sono la prima voce del libretto.</li>
+        <li><strong>Com'è arrivata a te</strong>: <em>nuova</em>, se l'hai avuta dall'immatricolazione (i chilometri partono da 0), oppure <em>usata</em>, con la data di acquisto e i chilometri di allora (dal contratto o dal passaggio di proprietà). Da lì partono i chilometri percorsi da quando è tua, il costo al chilometro e i km all'anno.</li>
       </ul>
       <p>Premi "Salva l'auto": prima di scrivere qualcosa CarTrace ti mostra il riepilogo. Controllalo bene e premi "Conferma e sigilla". Se l'auto è già nel tuo libretto, o è già stata consegnata certificata da un'azienda, il riepilogo te lo dice.</p>
       <p>Il libretto gratuito tiene fino a <strong>10 auto</strong>.</p>`,
@@ -47,7 +48,7 @@ module.exports = {
       <p>Le voci si mettono in ordine di data: puoi aggiungere anche un rifornimento o un tagliando di mesi fa.</p>`,
 
     gd5t: "5 · Correggere la scheda dell'auto",
-    gd5: `<p>Se nella scheda manca qualcosa (la data di immatricolazione, la targa nuova) premi "Modifica la scheda", poi "Controlla le modifiche". Il riepilogo mostra solo ciò che cambia, prima → dopo. Alla conferma viene sigillata una nuova versione; quella precedente resta nella storia.</p>`,
+    gd5: `<p>Se nella scheda manca qualcosa (la data di immatricolazione, la targa nuova, se l'hai avuta nuova o usata) premi "Modifica la scheda", poi "Controlla le modifiche". Il riepilogo mostra solo ciò che cambia, prima → dopo. Alla conferma viene sigillata una nuova versione; quella precedente resta nella storia.</p>`,
 
     gd6t: "6 · Le statistiche",
     gd6: `<p>Sotto la scheda trovi i conti dell'auto, calcolati sul tuo dispositivo dalle tue voci:</p>
@@ -66,7 +67,7 @@ module.exports = {
         <li>Da un dispositivo <strong>amministratore</strong>, apri l'auto e premi "Vendi o cedi". Cerca il nome e scegli il profilo giusto: le quattro lettere dopo il # distinguono due persone con lo stesso nome.</li>
         <li>Scegli se passare anche le tue voci. Se sì, chi riceve legge tutta la storia con le foto; se no, vede solo quante sono e chi le ha scritte.</li>
         <li>"Controlla l'offerta", poi "Conferma e offri". L'auto resta tua finché l'altro non accetta; fino ad allora puoi premere "Annulla l'offerta". Attenzione: chi riceve l'offerta legge subito la scheda (e le voci, se le passi), anche se poi annulli.</li>
-        <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda e preme "Ricevi l'auto".</li>
+        <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda, indica la data del passaggio e i chilometri alla consegna (già proposti dall'ultima lettura sigillata) e preme "Ricevi l'auto". Per chi la riceve è un'auto usata da quel momento: i suoi chilometri e il suo costo al chilometro partono da lì.</li>
       </ol>
       <p>Nessuno può mandarti un'auto senza il tuo sì.</p>`,
 
@@ -121,7 +122,8 @@ module.exports = {
         <li>The <strong>VIN</strong> (17 characters, on the registration document under E). It is never published: the car is known by an anonymous code derived from it. If the VIN's check does not add up, CarTrace tells you.</li>
         <li><strong>Make, model</strong> and, if you like, the trim.</li>
         <li>The <strong>registration date</strong> (B on the registration document): the car's story, the km per year and the inspection's due date start from it.</li>
-        <li>The <strong>plate</strong> and the <strong>current mileage</strong>.</li>
+        <li>The <strong>plate</strong> and <strong>today's mileage</strong>, what the odometer reads: it is the logbook's first entry.</li>
+        <li><strong>How it came to you</strong>: <em>new</em>, if you have had it since its registration (the mileage starts from 0), or <em>used</em>, with the date of purchase and the mileage then (from the sale agreement or the change of ownership). The km driven since it is yours, the cost per km and the km per year start there.</li>
       </ul>
       <p>Press "Save the car": before anything is written CarTrace shows you a summary. Check it carefully and press "Confirm and seal". If the car is already in your logbook, or was already delivered certified by a business, the summary tells you.</p>
       <p>The free logbook holds up to <strong>10 cars</strong>.</p>`,
@@ -134,7 +136,7 @@ module.exports = {
       <p>Entries are sorted by date: you can add a refuelling or a service from months ago too.</p>`,
 
     gd5t: "5 · Correcting the car's details",
-    gd5: `<p>If something is missing in the details (the registration date, a new plate) press "Edit the details", then "Check the changes". The summary shows only what changes, before → after. On confirming, a new version is sealed; the earlier one stays in the story.</p>`,
+    gd5: `<p>If something is missing in the details (the registration date, a new plate, whether you had it new or used) press "Edit the details", then "Check the changes". The summary shows only what changes, before → after. On confirming, a new version is sealed; the earlier one stays in the story.</p>`,
 
     gd6t: "6 · Statistics",
     gd6: `<p>Under the details you find the car's figures, worked out on your device from your entries:</p>
@@ -153,7 +155,7 @@ module.exports = {
         <li>From an <strong>administrator</strong> device, open the car and press "Sell or hand over". Search the name and pick the right profile: the four characters after the # tell apart two people with the same name.</li>
         <li>Choose whether to hand over your entries too. If yes, the receiver reads the whole story with its photos; if not, they see only how many there are and who wrote them.</li>
         <li>"Check the offer", then "Confirm and offer". The car stays yours until the other accepts; until then you can press "Cancel the offer". Mind: the receiver reads the details (and the entries, if you hand them over) at once, even if you cancel later.</li>
-        <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details and presses "Receive the car".</li>
+        <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details, gives the date of the handover and the mileage then (already filled from the latest sealed reading) and presses "Receive the car". For the receiver it is a used car from then on: their own mileage and cost per km start there.</li>
       </ol>
       <p>Nobody can send you a car without your yes.</p>`,
 

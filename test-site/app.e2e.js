@@ -183,14 +183,23 @@ async function main() {
     await page.getByLabel("Marca").fill("Fiat");
     await page.getByLabel("Modello").fill("Panda");
     await page.getByLabel("Data di immatricolazione").fill("2021-03-15");
-    await page.getByLabel("Chilometri attuali").fill("12000");
+    await page.getByLabel("Chilometri di oggi").fill("12000");
     await page.getByRole("button", { name: "Salva l'auto" }).click();
     await page.getByText("Il telaio deve avere 17 caratteri").waitFor();
     await page.getByLabel(/Numero di telaio/).fill(VIN.toLowerCase());
     await page.getByLabel(/Targa/).fill("ab123cd");
     await page.getByRole("button", { name: "Salva l'auto" }).click();
+    await page.getByText("Indica se l'auto è arrivata a te nuova o usata.").waitFor();
+    await page.locator("input[name=how][value=used]").check();
+    await page.getByLabel("Data di acquisto").fill(day(-45));
+    await page.getByLabel(/Chilometri all'acquisto/).fill("12500");
+    await page.getByRole("button", { name: "Salva l'auto" }).click();
+    await page.getByText("I chilometri di oggi non possono essere meno di quelli all'acquisto.").waitFor();
+    await page.getByLabel(/Chilometri all'acquisto/).fill("11000");
+    await page.getByRole("button", { name: "Salva l'auto" }).click();
     await page.getByRole("heading", { name: "Controlla l'auto prima di sigillarla" }).waitFor();
     const review = await page.locator("section.review").innerText();
+    assert(/Usata, dal .* con 11\.000 km/.test(review), "a used car: asked how it came, the purchase's date and km, checked against today's km, shown in the review");
     assert(review.includes(VIN) && review.includes("AB123CD") && review.includes("15 mar 2021") && review.includes("12.000 km") && /non si può cancellare/.test(review) && sent.length === 0,
       "the review shows every value, says it cannot be deleted, and nothing is sent yet");
     await page.screenshot({ path: path.join(SHOTS, "app-review.png"), fullPage: true });
@@ -209,7 +218,7 @@ async function main() {
     // Its story.
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
     await page.getByText("Inizio del libretto su CarTrace").waitFor();
-    assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").isVisible() && await page.getByText("Dalla scheda dell'auto.").isVisible(), "the car's details open with the owner's key: VIN, plate, and the registration in the story");
+    assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").isVisible() && await page.getByText("Dalla scheda dell'auto.").first().isVisible(), "the car's details open with the owner's key: VIN, plate, and the registration in the story");
     assert(await page.getByText("✓ Chilometri sigillati e verificati").isVisible(), "the starting mileage's seal matches the public record");
     async function addEntry({ kind = "fuel", date, km, cost, litres, note, photo }) {
       await page.getByRole("button", { name: "Nuova voce" }).click();
@@ -232,14 +241,15 @@ async function main() {
     assert(await addEntry({ date: day(-40), km: 11200, cost: "50,00", litres: "30", note: "Pieno prima del viaggio" }) === 1, "an entry: one operation after its review");
     await addEntry({ date: day(-10), km: 11800, cost: "56,10", litres: "33" });
     const order = await page.locator(".entries .entry-head b").allInnerTexts();
-    assert(order.join("|") === "Inizio del libretto su CarTrace|Rifornimento|Rifornimento|Immatricolazione", "the story is in the order things happened, newest first: " + order.join(", "));
+    assert(order.join("|") === "Inizio del libretto su CarTrace|Rifornimento|Rifornimento|Acquisto|Immatricolazione", "the story is in the order things happened, newest first, with the purchase from the details: " + order.join(", "));
     assert(await page.getByText("€ 56,10 · 33,00 l · € 1,70/l").isVisible(), "an entry shows cost, litres and price per litre");
     await page.getByRole("button", { name: "Nuova voce" }).click();
     assert((await page.getByLabel(/Note/).inputValue()) === "" && (await page.getByLabel(/Spesa/).inputValue()) === "", "after a save, the next entry's form starts empty");
     await page.getByRole("button", { name: "Indietro" }).click();
-    // Statistics: 800 km over 40 days, € 106,10, 63 litres; consumption from the second refuelling over 600 km.
+    // Statistics: 1,000 km since the purchase (11,000 → 12,000), € 106,10, 63 litres; consumption from the second
+    // refuelling over 600 km.
     const tiles = (await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
-    assert(tiles.includes("800 km percorsi") && tiles.includes("€ 106,10 spesa totale") && tiles.includes("€ 0,13 costo al km") && tiles.includes("€ 1,68 prezzo medio al litro") && tiles.includes("5,5 l/100 km consumo medio"),
+    assert(/1\.?000 km percorsi da quando è tua/.test(tiles) && tiles.includes("€ 106,10 spesa totale") && tiles.includes("€ 0,11 costo al km") && tiles.includes("€ 1,68 prezzo medio al litro") && tiles.includes("5,5 l/100 km consumo medio"),
       "statistics: km driven, total spent, cost per km, price per litre, consumption: " + tiles);
     assert(tiles.includes("km all'anno dall'immatricolazione") && /revisione scaduta: controlla/.test(tiles), "tiles: km per year since registration, the inspection overdue (4 years after March 2021)");
     const thisYear = String(new Date().getFullYear());
@@ -275,7 +285,7 @@ async function main() {
     await addEntry({ kind: "note", date: "2020-06-01", km: 100 });
     const story2 = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
     assert(story2.includes("Questa voce ha una data precedente all'immatricolazione: controllala."), "an entry dated before the registration is flagged: " + story2.slice(-300));
-    assert((await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ").includes("800 km percorsi"), "a flagged entry does not change the statistics");
+    assert((await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ").match(/1\.?000 km percorsi da quando è tua/) !== null, "a flagged entry does not change the statistics");
     // A photo of the receipt: re-encoded on the device without its hidden data, encrypted, shown back in the story.
     const zlib = require("zlib");
     const pngChunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32 ? zlib.crc32(td) >>> 0 : 0); return Buffer.concat([len, td, crc]); };
@@ -324,7 +334,8 @@ async function main() {
     await page.getByLabel("Marca").fill("Fiat");
     await page.getByLabel("Modello").fill("Panda");
     await page.getByLabel("Data di immatricolazione").fill("2021-03-15");
-    await page.getByLabel("Chilometri attuali").fill("12000");
+    await page.getByLabel("Chilometri di oggi").fill("12000");
+    await page.locator("input[name=how][value=new]").check();
     await page.getByRole("button", { name: "Salva l'auto" }).click();
     await page.getByRole("heading", { name: "Controlla l'auto prima di sigillarla" }).waitFor();
     assert(await page.getByText(/Questa auto è già nel tuo libretto/).isVisible(), "adding a car already in the logbook is flagged in the review");
@@ -439,6 +450,9 @@ async function main() {
     await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.getByRole("heading", { name: "Ricevi l'auto" }).waitFor();
     assert(await buyer.getByText(VIN).isVisible() && await buyer.getByText("AB999ZZ").isVisible(), "the buyer reads the details before receiving");
+    assert((await buyer.getByLabel(/Chilometri alla consegna/).inputValue()) === "12000" && /ultima lettura sigillata è 12\.000 km/.test(await buyer.locator("section.review").innerText()),
+      "receiving asks the handover's km, filled with the latest sealed reading");
+    await buyer.getByLabel(/Chilometri alla consegna/).fill("12150");
     await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
     const panda = (await vehicles.tokenIdsOf(buyerAddr))[0];
@@ -449,6 +463,10 @@ async function main() {
     assert(prevTags >= 5 && await buyer.getByText("Pieno prima del viaggio").isVisible(), "the buyer reads the story, the earlier owner's entries marked as such: " + prevTags);
     await buyer.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
     assert(true, "the earlier owner's photo opens for the buyer");
+    const buyerDetails = (await buyer.locator(".details").first().innerText()).replace(/\s+/g, " ");
+    const buyerTiles = (await buyer.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
+    assert(/Usata, dal .* con 12\.150 km/.test(buyerDetails) && !/da quando è tua/.test(buyerTiles) && /12\.150 km/.test(await buyer.locator(".entries").innerText()),
+      "for the buyer the car is used from the handover, at its km: the seller's km and spending are not theirs: " + buyerDetails + " | " + buyerTiles);
     await page.goto(url);
     await openLogbook(page, "una nuova password lunga");
     await page.getByText("Non hai ancora auto nel libretto.").waitFor({ timeout: 30000 });
@@ -460,7 +478,8 @@ async function main() {
     await page.getByLabel("Marca").fill("Fiat");
     await page.getByLabel("Modello").fill("500");
     await page.getByLabel("Data di immatricolazione").fill("2019-05-02");
-    await page.getByLabel("Chilometri attuali").fill("40000");
+    await page.getByLabel("Chilometri di oggi").fill("40000");
+    await page.locator("input[name=how][value=new]").check();
     await page.getByRole("button", { name: "Salva l'auto" }).click();
     await page.getByRole("button", { name: "Conferma e sigilla" }).click();
     await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 });
@@ -484,6 +503,7 @@ async function main() {
     await buyer.goto(url);
     await openLogbook(buyer, "password del compratore");
     await buyer.getByRole("button", { name: /Fiat 500/ }).click();
+    assert((await buyer.getByLabel(/Chilometri alla consegna/).inputValue()) === "40100", "without the entries, the offer still brings the latest reading");
     await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
     await buyer.getByRole("button", { name: /Fiat 500/ }).click();
