@@ -14,28 +14,39 @@ const DAY = 86400000;
  * included): what the period's figures, its chart and the summary by kind show.
  * kind: only that kind in the period's spending and chart ("all", the default, for every kind).
  * registered: the car's first registration ("YYYY-MM-DD"), for the km per year and the next inspection.
+ * since: how the car came to its owner, from its details ({ how: "new" | "used", date, km }): new, 0 km at the
+ * registration; used, the km at the purchase. The owner's distances start there (sealed with the details).
  */
-function carStats(entries, { now = Date.now(), period = "last12", kind = "all", registered = null } = {}) {
+function carStats(entries, { now = Date.now(), period = "last12", kind = "all", registered = null, since = null } = {}) {
   const all = entries.filter((e) => e && e.data && /^\d{4}-\d{2}-\d{2}$/.test(e.data.date))
     .map((e) => ({ ...e.data, km: Number(e.data.km), t: Date.parse(e.data.date), sealOk: e.sealOk !== false, early: Boolean(e.beforeRegistration) }))
     .sort((a, b) => a.t - b.t || a.km - b.km);
 
-  // Mileage: sealed readings that never go down.
+  // Where the owner's distances start: how the car came to them.
+  const origin = originOf(since, registered);
+
+  // Mileage: sealed readings that never go down, with the starting point from the details.
+  const points = all.filter((e) => e.sealOk && !e.early && Number.isFinite(e.km)).map((e) => ({ t: e.t, km: e.km }));
+  if (origin) points.push({ t: origin.t, km: origin.km, origin: true });
+  points.sort((a, b) => a.t - b.t || (a.origin ? -1 : b.origin ? 1 : 0) || a.km - b.km);
   const track = [];
-  for (const e of all) {
-    if (!e.sealOk || e.early || !Number.isFinite(e.km)) continue;
-    if (track.length && e.km < track[track.length - 1].km) continue;
-    track.push({ t: e.t, km: e.km });
+  for (const p of points) {
+    if (track.length && p.km < track[track.length - 1].km) continue;
+    track.push(p.origin ? { t: p.t, km: p.km, origin: true } : { t: p.t, km: p.km });
   }
-  const kmDriven = track.length > 1 ? track[track.length - 1].km - track[0].km : 0;
-  const months = track.length > 1 ? (track[track.length - 1].t - track[0].t) / (30.44 * DAY) : 0;
+  const last = track[track.length - 1];
+  // From the starting point when known (the owner's own km), otherwise from the first reading.
+  const first = origin ? track.find((p) => p.origin) || null : track[0];
+  const kmDriven = first && last && last.t > first.t ? last.km - first.km : 0;
+  const months = first && last ? (last.t - first.t) / (30.44 * DAY) : 0;
   const kmPerMonth = months >= 1 ? kmDriven / months : null;
 
-  // Spending.
+  // Spending; the cost per km over what was spent since the starting point.
   const costs = all.filter((e) => Number.isInteger(e.costCents) && e.costCents > 0);
   const spentTotal = costs.reduce((s, e) => s + e.costCents, 0);
   const spent12 = costs.filter((e) => e.t > now - 365 * DAY).reduce((s, e) => s + e.costCents, 0);
-  const costPerKm = kmDriven > 0 && spentTotal > 0 ? spentTotal / kmDriven : null; // cents per km
+  const spentOwned = first ? costs.filter((e) => e.t >= first.t).reduce((s, e) => s + e.costCents, 0) : spentTotal;
+  const costPerKm = kmDriven > 0 && spentOwned > 0 ? spentOwned / kmDriven : null; // cents per km
 
   // Fuel: the price paid over the litres bought; the consumption from the litres put in after the first full tank
   // over the distance between the first and the last refuelling with litres.
@@ -96,9 +107,11 @@ function carStats(entries, { now = Date.now(), period = "last12", kind = "all", 
 
   // Km per year since the first registration: the latest sealed reading over the car's age (from half a year on).
   const reg = registered && /^\d{4}-\d{2}-\d{2}$/.test(registered) ? Date.parse(registered) : null;
-  const last = track[track.length - 1];
   const ageYears = reg && last ? (last.t - reg) / (365.25 * DAY) : 0;
   const kmPerYear = ageYears >= 0.5 ? last.km / ageYears : null;
+  // A used car: also the km per year since the purchase (for a new car it is the same as the one above).
+  const ownedYears = origin && origin.how === "used" && last ? (last.t - origin.t) / (365.25 * DAY) : 0;
+  const kmPerYearOwned = ownedYears >= 0.5 ? kmDriven / ownedYears : null;
 
   // The next inspection, by the Italian rule: four years after the first registration, then every two years after
   // the latest inspection recorded. Only a reminder: the owner checks the date on the registration document.
@@ -108,11 +121,20 @@ function carStats(entries, { now = Date.now(), period = "last12", kind = "all", 
   else if (reg) nextInspection = addYears(registered, 4);
   const inspectionOverdue = nextInspection ? Date.parse(nextInspection) < now : false;
 
-  return { track, kmDriven, kmPerMonth, kmPerYear, spentTotal, spent12, spentPeriod, spentPeriodAll, kmPeriod, costPerKmPeriod, entriesPeriod, range, unit, costPerKm, pricePerLitre, consumption, monthly, byKind, years, nextInspection, inspectionOverdue, entries: all.length };
+  return { track, origin, kmDriven, kmPerMonth, kmPerYear, kmPerYearOwned, spentTotal, spent12, spentPeriod, spentPeriodAll, kmPeriod, costPerKmPeriod, entriesPeriod, range, unit, costPerKm, pricePerLitre, consumption, monthly, byKind, years, nextInspection, inspectionOverdue, entries: all.length };
 }
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/** The starting point from the details: { how, t, km, date }, or null. A new car: 0 km at the registration. */
+function originOf(since, registered) {
+  if (!since || (since.how !== "new" && since.how !== "used")) return null;
+  const date = since.how === "new" ? (isDay(since.date) ? since.date : registered) : since.date;
+  const km = since.how === "new" ? Number(since.km || 0) : Number(since.km);
+  if (!isDay(date) || !Number.isFinite(km) || km < 0) return null;
+  return { how: since.how, date, t: Date.parse(date), km };
+}
 
 /** The period's first and last day ("YYYY-MM-DD", both included). */
 function rangeOf(period, now) {

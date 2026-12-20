@@ -70,6 +70,29 @@ describe("car statistics (site/app/stats.js)", () => {
     expect(w.unit).to.equal("year");
     expect(w.monthly.map((m) => [m.key, m.cents])).to.deep.equal([["2024", 40500], ["2025", 0], ["2026", 6000]]);
   });
+  it("a new car starts from 0 km at its registration; a used one from the km at its purchase", () => {
+    // New: the logbook was started late (0 typed by mistake today), an inspection in between.
+    const panda = carStats([
+      { data: { kind: "inspection", date: "2025-03-01", km: 15162 }, sealOk: true },
+      { data: { kind: "start", date: "2026-12-01", km: 0 }, sealOk: true },
+    ], { now: NOW, registered: "2023-03-01", since: { how: "new" } });
+    expect(panda.origin).to.include({ how: "new", date: "2023-03-01", km: 0 });
+    expect(panda.track.map((p) => p.km)).to.deep.equal([0, 15162]);
+    expect(panda.kmDriven).to.equal(15162);
+    expect(panda.kmPerYearOwned).to.equal(null); // the same as the km per year since the registration
+    // Used: the previous owner's inspection before the purchase, then the owner's own km and spending.
+    const ford = carStats([
+      { data: { kind: "inspection", date: "2024-01-10", km: 40000, costCents: 7900 }, sealOk: true },
+      { data: { kind: "start", date: "2024-06-01", km: 45000 }, sealOk: true },
+      e("2026-12-01", 60000, { litres: 40, costCents: 7000 }),
+    ], { now: NOW, registered: "2018-05-01", since: { how: "used", date: "2024-06-01", km: 45000 } });
+    expect(ford.kmDriven).to.equal(15000);
+    expect(ford.costPerKm).to.equal(7000 / 15000); // the spending before the purchase is not the owner's
+    expect(ford.kmPerYearOwned).to.be.closeTo(15000 / ((Date.parse("2026-12-01") - Date.parse("2024-06-01")) / (365.25 * 86400000)), 1e-6);
+    expect(ford.track.map((p) => p.km)).to.deep.equal([40000, 45000, 45000, 60000]);
+    // Without the information: from the first reading, as before.
+    expect(carStats([e("2026-01-01", 5000), e("2026-06-01", 8000)], { now: NOW }).kmDriven).to.equal(3000);
+  });
   it("km per year since the registration, and the next inspection by the Italian rule", () => {
     const list = [e("2026-12-01", 30000)];
     const s1 = carStats(list, { now: NOW, registered: "2023-12-01" });

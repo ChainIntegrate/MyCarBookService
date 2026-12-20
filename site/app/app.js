@@ -420,6 +420,9 @@ async function readCar(tokenId, full) {
       if (prev && Number(e.data.km) < Number(prev.data.km)) e.down = Number(prev.data.km);
       prev = e;
     }
+    // After the purchase of a used car, a reading below the km of the purchase.
+    const since = car.details && car.details.since;
+    if (since && since.how === "used") for (const e of car.entries) if (e.data && e.sealOk && !e.down && e.data.date >= since.date && Number(e.data.km) < Number(since.km)) e.down = Number(since.km);
     // An entry dated before the car's registration.
     const reg = car.details && car.details.registered;
     if (reg) for (const e of car.entries) if (e.data && e.data.date < reg) e.beforeRegistration = true;
@@ -516,6 +519,9 @@ async function addCar(form) {
   const year = Number(registered.slice(0, 4));
   const km = Number(form.km.value);
   if (!Number.isInteger(km) || km < 0 || km > 5000000) return say(tx.badKm);
+  const sn = readSince(form, registered);
+  if (sn.error) return say(sn.error);
+  if (sn.since.km > km) return say(tx.kmBelowPurchase);
   // The car's anonymous code now, so the review can say whether the car is already in the logbook or already
   // certified (then it cannot be added: it is received from whoever holds it).
   let vehicleId, certified = false;
@@ -526,7 +532,7 @@ async function addCar(form) {
     st.busy = null;
   } catch (e) { return say(errorText(e)); }
   const duplicate = st.cars.some((c) => c.vehicleId === vehicleId);
-  st.review = { type: "car", back: "add", values: { vin, vehicleId, make, model, trim: form.trim.value.trim(), year, registered, plate: form.plate.value.trim().toUpperCase(), km }, vinWarning: vinCheck(vin) === "mismatch", duplicate, certified };
+  st.review = { type: "car", back: "add", values: { vin, vehicleId, make, model, trim: form.trim.value.trim(), year, registered, plate: form.plate.value.trim().toUpperCase(), km, since: sn.since }, vinWarning: vinCheck(vin) === "mismatch", duplicate, certified };
   st.view = "review";
   render();
 }
@@ -542,8 +548,15 @@ function editDetails(form) {
   const { offeredTo, offeredAt, received, ...base } = old; // eslint-disable-line no-unused-vars
   const next = { ...base, make, model, trim: form.trim.value.trim(), plate: form.plate.value.trim().toUpperCase() };
   if (registered) { next.registered = registered; next.year = Number(registered.slice(0, 4)); }
+  if (form.how && form.how.value) {
+    const sn = readSince(form, next.registered || null);
+    if (sn.error) return say(sn.error);
+    if (sn.since.how === "new" && !next.registered) return say(tx.badRegistered);
+    next.since = sn.since;
+  }
   const fields = ["make", "model", "trim", "registered", "plate"];
   const changes = fields.filter((f) => String(old[f] || "") !== String(next[f] || "")).map((f) => [f, old[f] || "", next[f] || ""]);
+  if (JSON.stringify(old.since || null) !== JSON.stringify(next.since || null)) changes.push(["since", sinceText(old.since), sinceText(next.since)]);
   if (old.received) next.received = old.received;
   if (!changes.length) return say(tx.noChanges, "warn");
   st.review = { type: "details", back: "editCar", values: next, changes };
@@ -680,7 +693,7 @@ async function confirmCar() {
     busy(tx.encrypting);
     const vehicleId = v.vehicleId;
     const key = C.newCarKey();
-    const details = { v: 1, vin: v.vin, make: v.make, model: v.model, trim: v.trim, year: v.year, registered: v.registered, plate: v.plate, created: new Date().toISOString() };
+    const details = { v: 1, vin: v.vin, make: v.make, model: v.model, trim: v.trim, year: v.year, registered: v.registered, plate: v.plate, since: v.since, created: new Date().toISOString() };
     const file = await C.encryptFile(key, "car:1", details, [await C.wrapFor(st.keyRecord.publicKey, key)]);
     const rec = await store(file);
     const receipt = await send(IV.encodeFunctionData("mint", [vehicleId, rec.hash, toUtf8Bytes(rec.ref)]));
@@ -859,6 +872,46 @@ function viewCars() {
     st.myProfile ? h("div", { class: "my-name" }, h("span", { class: "dim small" }, tx.yourName), profileChip(st.myProfile, h("small", {}, tx.yourNameHint))) : null);
 }
 
+/**
+ * How the car came to its owner (details.since): new (0 km at the registration) or used (the purchase's date and
+ * km). The purchase's fields appear when "used" is chosen; the choice comes from the form on screen (its draft).
+ * Not "required" in the page: a missing choice is said in words, like the other fields' mistakes.
+ */
+function sinceFields(since) {
+  const tx = t();
+  const d = st.drafts[st.view] || {};
+  const how = d.how || (since && since.how) || "";
+  const today = new Date().toISOString().slice(0, 10);
+  return [
+    h("fieldset", { class: "choice" }, h("legend", {}, tx.sinceTitle),
+      h("label", { class: "radio" }, h("input", { type: "radio", name: "how", value: "new", checked: how === "new" ? true : null, onchange: () => render() }), h("span", {}, h("b", {}, tx.sinceNew), h("small", {}, tx.sinceNewHint))),
+      h("label", { class: "radio" }, h("input", { type: "radio", name: "how", value: "used", checked: how === "used" ? true : null, onchange: () => render() }), h("span", {}, h("b", {}, tx.sinceUsed), h("small", {}, tx.sinceUsedHint)))),
+    how === "used" ? h("div", { class: "grid2" },
+      field(tx.purchased, { type: "date", name: "purchased", min: "1900-01-01", max: today, value: (since && since.how === "used" && since.date) || "", required: true }),
+      field(tx.purchaseKm, { type: "number", name: "purchaseKm", min: "0", inputmode: "numeric", value: since && since.how === "used" ? String(since.km) : "", required: true })) : null,
+  ];
+}
+
+/** The form's "how": { how, date, km } or an error's words. */
+function readSince(form, registered) {
+  const tx = t();
+  const how = form.how && form.how.value;
+  if (how === "new") return { since: { how: "new", date: registered, km: 0 } };
+  if (how !== "used") return { error: tx.sinceMissing };
+  const date = form.purchased.value;
+  const km = Number(form.purchaseKm.value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Date.parse(date) > Date.now() + 86400000 || (registered && date < registered)) return { error: tx.badPurchased };
+  if (form.purchaseKm.value === "" || !Number.isInteger(km) || km < 0 || km > 5000000) return { error: tx.badKm };
+  return { since: { how: "used", date, km } };
+}
+
+/** "New" or "Used since 1 Jun 2024, at 45,000 km". */
+function sinceText(since) {
+  const tx = t();
+  if (!since) return "";
+  return since.how === "new" ? tx.sinceNew : tx.sinceUsedText(fmtDate(since.date), tx.lastKm(Number(since.km)));
+}
+
 function viewAdd() {
   const tx = t();
   const year = new Date().getFullYear();
@@ -871,7 +924,8 @@ function viewAdd() {
         field(tx.trim, { type: "text", name: "trim", maxlength: "60" }),
         field(tx.registered, { type: "date", name: "registered", min: "1900-01-01", max: new Date().toISOString().slice(0, 10), required: true }),
         field(tx.plate, { type: "text", name: "plate", maxlength: "12", autocapitalize: "characters" }, tx.plateHint),
-        field(tx.startKm, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true })),
+        field(tx.startKm, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true }, tx.startKmHint)),
+      sinceFields(null),
       submit(tx.save)),
     btn(tx.back, () => { st.msg = null; st.view = "cars"; render(); }, "link"));
 }
@@ -880,13 +934,14 @@ function viewCar() {
   const tx = t();
   const c = st.car;
   const d = c.details || {};
-  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year]].filter((r) => r[1]);
+  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year], [tx.sinceTitle, sinceText(d.since)]].filter((r) => r[1]);
   // The registration, from the car's details (not a sealed entry), at its place in the story.
   // Entries of an earlier owner that were not handed over: one line, not one unreadable box each.
   const hidden = c.entries.filter((e) => !e.data && e.previous);
   const story = c.entries.filter((e) => e.data || !e.previous);
   if (hidden.length) story.push({ previousGroup: true, count: hidden.length, data: { date: "0000-00-00" } });
   if (d.registered) story.unshift({ registration: true, data: { date: d.registered } });
+  if (d.since && d.since.how === "used") story.push({ purchase: true, data: { date: d.since.date, km: Number(d.since.km) } });
   for (const u of c.updates || []) story.push({ update: true, kind: u.kind, data: { date: u.date }, blockNumber: u.blockNumber });
   const day = (e) => (e.data && e.data.date) || "9999-12-31";
   story.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : (a.blockNumber || 0) - (b.blockNumber || 0)));
@@ -901,12 +956,17 @@ function viewCar() {
     c.key ? viewStats(c) : null,
     h("div", { class: "row" }, h("h3", {}, tx.story), c.key ? btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small") : null),
     story.length
-      ? h("ul", { class: "entries" }, story.slice().reverse().map((e) => h("li", { class: e.registration ? "registration" : null },
+      ? h("ul", { class: "entries" }, story.slice().reverse().map((e) => h("li", { class: e.registration || e.purchase ? "registration" : null },
           e.update
             ? [h("div", { class: "entry-head" }, h("b", {}, { offered: tx.versionOffered, received: tx.versionReceived }[e.kind] || tx.detailsUpdated), h("span", { class: "dim" }, fmtDate(e.data.date))),
                h("p", { class: "dim small" }, { offered: tx.versionOfferedNote, received: tx.versionReceivedNote }[e.kind] || tx.detailsUpdatedNote)]
             : e.registration
-            ? [h("div", { class: "entry-head" }, h("b", {}, tx.registration), h("span", { class: "dim" }, fmtDate(e.data.date))), h("p", { class: "dim small" }, tx.registrationNote)]
+            ? [h("div", { class: "entry-head" }, h("b", {}, tx.registration), h("span", { class: "dim" }, fmtDate(e.data.date))),
+               d.since && d.since.how === "new" ? h("div", { class: "entry-km" }, tx.lastKm(0), " · ", tx.sinceNew) : null,
+               h("p", { class: "dim small" }, tx.registrationNote)]
+            : e.purchase
+            ? [h("div", { class: "entry-head" }, h("b", {}, tx.purchase), h("span", { class: "dim" }, fmtDate(e.data.date))),
+               h("div", { class: "entry-km" }, tx.lastKm(e.data.km)), h("p", { class: "dim small" }, tx.registrationNote)]
             : e.previousGroup
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.previousHidden(e.count)), h("span", { class: "dim" }, "")), h("p", { class: "dim small" }, tx.previousHiddenNote)]
             : e.data
@@ -931,7 +991,7 @@ function viewReview() {
   if (r.type === "details") return viewReviewDetails(r);
   if (r.type === "sell") return viewReviewSell(r);
   const rows = r.type === "car"
-    ? [[tx.vin.replace(/ \(.*\)$/, ""), v.vin], [tx.make, v.make], [tx.model, v.model], [tx.trim.replace(/ \(.*\)$/, ""), v.trim], [tx.registered, fmtDate(v.registered)], [tx.plate.replace(/ \(.*\)$/, ""), v.plate], [tx.startKm, tx.lastKm(v.km)]]
+    ? [[tx.vin.replace(/ \(.*\)$/, ""), v.vin], [tx.make, v.make], [tx.model, v.model], [tx.trim.replace(/ \(.*\)$/, ""), v.trim], [tx.registered, fmtDate(v.registered)], [tx.plate.replace(/ \(.*\)$/, ""), v.plate], [tx.sinceTitle, sinceText(v.since)], [tx.startKm, tx.lastKm(v.km)]]
     : [[tx.kind, tx.kinds[v.kind] || v.kind], [tx.date, fmtDate(v.date)], [tx.km, tx.lastKm(v.km)], [tx.cost.replace(/ \(.*\)$/, ""), v.costCents !== undefined ? tx.money(v.costCents) : ""], [tx.litres.replace(/ \(.*\)$/, ""), v.litres !== undefined ? tx.num(v.litres, 2) : ""], [tx.note.replace(/ \(.*\)$/, ""), v.note]];
   return h("section", { class: "panel review" },
     h("h2", {}, r.type === "car" ? tx.reviewCarTitle : tx.reviewEntryTitle),
@@ -953,7 +1013,7 @@ function viewReview() {
 
 function viewReviewDetails(r) {
   const tx = t();
-  const label = { make: tx.make, model: tx.model, trim: tx.trim.replace(/ \(.*\)$/, ""), registered: tx.registered, plate: tx.plate.replace(/ \(.*\)$/, "") };
+  const label = { make: tx.make, model: tx.model, trim: tx.trim.replace(/ \(.*\)$/, ""), registered: tx.registered, plate: tx.plate.replace(/ \(.*\)$/, ""), since: tx.sinceTitle };
   const show = (f, v) => (f === "registered" && v ? fmtDate(v) : v || "—");
   return h("section", { class: "panel review" },
     h("h2", {}, tx.reviewDetailsTitle), h("p", { class: "dim" }, carName(st.car)),
@@ -1034,6 +1094,8 @@ function viewEditCar() {
         field(tx.trim, { type: "text", name: "trim", maxlength: "60", value: d.trim || "" }),
         field(tx.registered, { type: "date", name: "registered", min: "1900-01-01", max: new Date().toISOString().slice(0, 10), value: d.registered || "" }, d.registered ? null : tx.registeredMissing),
         field(tx.plate, { type: "text", name: "plate", maxlength: "12", value: d.plate || "", autocapitalize: "characters" })),
+      sinceFields(d.since),
+      d.since ? null : h("p", { class: "dim small" }, tx.sinceMissingNote),
       submit(tx.reviewChanges)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
 }
@@ -1134,16 +1196,18 @@ function viewStats(car) {
   const tx = t();
   const registered = car.details && car.details.registered;
   const today = new Date().toISOString().slice(0, 10);
-  const all = carStats(car.entries, { registered });
+  const since = car.details && car.details.since;
+  const all = carStats(car.entries, { registered, since });
   if (st.statsPeriod && !["last12", "custom"].includes(st.statsPeriod) && !all.years.includes(st.statsPeriod)) st.statsPeriod = "last12";
   const choice = st.statsPeriod || "last12";
   const period = choice === "custom" ? { from: st.statsFrom || registered || null, to: st.statsTo || today } : choice;
   const kind = KINDS.includes(st.statsKind) ? st.statsKind : "all";
-  const s = carStats(car.entries, { period, kind, registered });
+  const s = carStats(car.entries, { period, kind, registered, since });
   const tiles = [
-    s.kmDriven > 0 ? [tx.num(s.kmDriven), tx.kmDriven] : null,
+    s.kmDriven > 0 ? [tx.num(s.kmDriven), s.origin ? tx.kmDrivenOwned : tx.kmDriven] : null,
     s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
     s.kmPerYear ? [tx.num(s.kmPerYear), tx.kmPerYear] : null,
+    s.kmPerYearOwned ? [tx.num(s.kmPerYearOwned), tx.kmPerYearOwned] : null,
     s.spentTotal > 0 ? [tx.money(s.spentTotal), tx.spentTotal] : null,
     s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
     s.costPerKm ? [tx.money(s.costPerKm), tx.costPerKm] : null,
