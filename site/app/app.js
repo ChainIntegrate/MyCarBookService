@@ -1094,41 +1094,52 @@ function chartKm(track) {
 }
 
 /** The last 12 months' spending, as bars. */
-function chartMonths(monthly, total) {
+function chartMonths(monthly, total, caption) {
   const tx = t();
-  if (!monthly.some((m) => m.cents > 0)) return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartMonths), h("p", { class: "empty" }, tx.noSpending));
+  if (!monthly.some((m) => m.cents > 0)) return h("figure", { class: "chart" }, h("figcaption", {}, caption), h("p", { class: "empty" }, tx.noSpending));
   const max = Math.max(...monthly.map((m) => m.cents));
   const bw = (W - 2 * PAD) / monthly.length;
-  const names = (i) => new Date(2000, i, 1).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "narrow" });
-  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartMonths, h("b", { class: "fig-total" }, tx.money(total))),
-    svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tx.chartMonths },
+  const loc = st.lang === "it" ? "it-IT" : "en-GB";
+  // Under each column its month (its initial; with more than 12 columns, every other one) or its year.
+  const every = monthly.length > 12 ? 2 : 1;
+  const label = (m, i) => (i % every ? "" : m.unit === "year" ? (monthly.length > 6 ? "'" + String(m.year).slice(2) : String(m.year)) : new Date(2000, m.month, 1).toLocaleDateString(loc, { month: "narrow" }));
+  return h("figure", { class: "chart" }, h("figcaption", {}, caption, h("b", { class: "fig-total" }, tx.money(total))),
+    svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": caption },
       svg("line", { x1: PAD, y1: H - PAD, x2: W - PAD, y2: H - PAD, class: "axis" }),
       monthly.map((m, i) => {
         const bh = m.cents ? Math.max(2, (m.cents / max) * (H - 2 * PAD - 8)) : 0;
-        return [svg("rect", { x: (PAD + i * bw + 3).toFixed(1), y: (H - PAD - bh).toFixed(1), width: (bw - 6).toFixed(1), height: bh.toFixed(1), rx: 3, class: "bar" }, svg("title", {}, tx.money(m.cents))),
-          svg("text", { x: (PAD + i * bw + bw / 2).toFixed(1), y: H - 8, class: "label mid" }, names(m.month))];
+        return [svg("rect", { x: (PAD + i * bw + Math.min(3, bw / 6)).toFixed(1), y: (H - PAD - bh).toFixed(1), width: Math.max(1, bw - 2 * Math.min(3, bw / 6)).toFixed(1), height: bh.toFixed(1), rx: 3, class: "bar" }, svg("title", {}, `${m.key}: ${tx.money(m.cents)}`)),
+          svg("text", { x: (PAD + i * bw + bw / 2).toFixed(1), y: H - 8, class: "label mid" }, label(m, i))];
       }),
       svg("text", { x: PAD, y: 14, class: "label" }, tx.money(max))));
 }
 
-/** Spending by kind, as horizontal bars with their amount. */
+/** The period by kind: how much (a bar), how many entries, the share of the spending, the latest one. */
 function chartKinds(byKind) {
   const tx = t();
   if (!byKind.length) return null;
-  const max = byKind[0].cents;
-  return h("figure", { class: "chart" }, h("figcaption", {}, tx.chartKinds),
+  const max = Math.max(1, ...byKind.map((k) => k.cents));
+  return h("figure", { class: "chart" }, h("figcaption", {}, tx.kindsSummary),
     h("ul", { class: "kinds" }, byKind.map((k) => {
       const bar = h("span", { class: "kind-bar" });
-      bar.style.width = `${Math.max(4, (k.cents / max) * 100).toFixed(1)}%`;
-      return h("li", {}, h("span", { class: "kind-name" }, tx.kinds[k.kind] || k.kind), h("span", { class: "kind-track" }, bar), h("b", {}, tx.money(k.cents)));
+      bar.style.width = `${k.cents ? Math.max(4, (k.cents / max) * 100).toFixed(1) : 0}%`;
+      const more = [tx.kindCount(k.count), k.cents ? `${Math.round(k.share * 100)}%` : null, k.last ? tx.lastOn(fmtDate(k.last)) : null].filter(Boolean).join(" · ");
+      return h("li", {}, h("span", { class: "kind-name" }, tx.kinds[k.kind] || k.kind), h("span", { class: "kind-track" }, bar), h("b", {}, k.cents ? tx.money(k.cents) : "—"), h("span", { class: "kind-more" }, more));
     })));
 }
+
+const KINDS = ["fuel", "service", "repair", "tyres", "inspection", "km", "note"];
 
 function viewStats(car) {
   const tx = t();
   const registered = car.details && car.details.registered;
-  const s = carStats(car.entries, { period: st.statsPeriod || "last12", registered });
-  if (st.statsPeriod && st.statsPeriod !== "last12" && !s.years.includes(st.statsPeriod)) st.statsPeriod = "last12";
+  const today = new Date().toISOString().slice(0, 10);
+  const all = carStats(car.entries, { registered });
+  if (st.statsPeriod && !["last12", "custom"].includes(st.statsPeriod) && !all.years.includes(st.statsPeriod)) st.statsPeriod = "last12";
+  const choice = st.statsPeriod || "last12";
+  const period = choice === "custom" ? { from: st.statsFrom || registered || null, to: st.statsTo || today } : choice;
+  const kind = KINDS.includes(st.statsKind) ? st.statsKind : "all";
+  const s = carStats(car.entries, { period, kind, registered });
   const tiles = [
     s.kmDriven > 0 ? [tx.num(s.kmDriven), tx.kmDriven] : null,
     s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
@@ -1140,25 +1151,45 @@ function viewStats(car) {
     s.consumption ? [`${tx.num(s.consumption, 1)} l/100 km`, tx.consumption] : null,
     s.nextInspection ? [fmtMonth(s.nextInspection), s.inspectionOverdue ? tx.inspectionOverdue : tx.nextInspection, s.inspectionOverdue ? "warn" : ""] : null,
   ].filter(Boolean);
-  // The spending's period: the last 12 months, or a year with spending.
-  const periods = [["last12", tx.last12], ...s.years.map((y) => [y, y])];
-  const period = periods.length > 1 && s.spentTotal > 0
-    ? h("label", { class: "period" }, tx.period, h("select", { name: "statsPeriod", onchange: (e) => { st.statsPeriod = e.target.value; render(); } },
-        periods.map(([v, label]) => h("option", { value: v, selected: (st.statsPeriod || "last12") === v ? true : null }, label))))
-    : null;
-  const charts = [chartKm(s.track), chartMonths(s.monthly, s.spentPeriod), chartKinds(s.byKind)].filter(Boolean);
+  const tileList = (list) => h("div", { class: "tiles" }, list.map(([n, label, cls]) => h("div", { class: "tile " + (cls || "") }, h("b", {}, n), h("span", {}, label))));
+  const km = chartKm(s.track);
+
+  // The period: the last 12 months, a year with spending, or dates of the owner's choice; and a kind, or all.
+  const set = (key) => (e) => { st[key] = e.target.value; render(); };
+  const periods = [["last12", tx.last12], ...s.years.map((y) => [y, y]), ["custom", tx.periodCustom]];
+  const kindsHere = KINDS.filter((k) => car.entries.some((e) => e.data && e.data.kind === k));
+  const controls = h("div", { class: "period-controls" },
+    h("label", { class: "period" }, tx.period, h("select", { name: "statsPeriod", onchange: set("statsPeriod") },
+      periods.map(([v, label]) => h("option", { value: v, selected: choice === v ? true : null }, label)))),
+    choice === "custom" ? h("label", { class: "period" }, tx.from, h("input", { type: "date", name: "statsFrom", value: s.range.from, max: today, onchange: set("statsFrom") })) : null,
+    choice === "custom" ? h("label", { class: "period" }, tx.to, h("input", { type: "date", name: "statsTo", value: s.range.to, max: today, onchange: set("statsTo") })) : null,
+    h("label", { class: "period" }, tx.kindFilter, h("select", { name: "statsKind", onchange: set("statsKind") },
+      [["all", tx.allKinds], ...kindsHere.map((k) => [k, tx.kinds[k]])].map(([v, label]) => h("option", { value: v, selected: kind === v ? true : null }, label)))));
+  const periodTiles = [
+    [tx.money(s.spentPeriod), kind === "all" ? tx.spentInPeriod : tx.spentKindInPeriod(tx.kinds[kind])],
+    s.kmPeriod > 0 ? [tx.num(s.kmPeriod), tx.kmInPeriod] : null,
+    s.costPerKmPeriod ? [tx.money(s.costPerKmPeriod), tx.costPerKmPeriod] : null,
+    [String(s.entriesPeriod), tx.entriesInPeriod],
+  ].filter(Boolean);
+  const caption = (kind === "all" ? (s.unit === "year" ? tx.chartYears : tx.chartMonths) : `${s.unit === "year" ? tx.chartYears : tx.chartMonths} · ${tx.kinds[kind]}`);
+  const periodCharts = [chartMonths(s.monthly, s.spentPeriod, caption), chartKinds(s.byKind)].filter(Boolean);
+
   return h("section", { class: "stats" },
     h("h3", {}, tx.stats),
-    tiles.length ? h("div", { class: "tiles" }, tiles.map(([n, label, cls]) => h("div", { class: "tile " + (cls || "") }, h("b", {}, n), h("span", {}, label)))) : h("p", { class: "empty" }, tx.statsEmpty),
+    tiles.length ? tileList(tiles) : h("p", { class: "empty" }, tx.statsEmpty),
     tiles.some((x) => x[1] === tx.nextInspection || x[1] === tx.inspectionOverdue) ? h("p", { class: "dim small" }, tx.inspectionNote) : null,
-    period,
-    charts.length ? h("div", { class: "charts" }, charts) : null);
+    km ? h("div", { class: "charts" }, km) : null,
+    s.entries > 1 ? h("div", { class: "period-box" },
+      h("h3", {}, tx.inPeriod, h("span", { class: "dim small" }, ` ${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`)),
+      controls,
+      tileList(periodTiles),
+      h("div", { class: "charts" }, periodCharts)) : null);
 }
 
 function viewEntry() {
   const tx = t();
   const today = new Date().toISOString().slice(0, 10);
-  const kinds = ["fuel", "service", "repair", "tyres", "inspection", "km", "note"];
+  const kinds = KINDS;
   return h("section", { class: "panel" }, h("h2", {}, tx.newEntry), h("p", { class: "dim" }, carName(st.car)),
     form(addEntry,
       h("label", {}, tx.kind, h("select", { name: "kind" }, kinds.map((k) => h("option", { value: k }, tx.kinds[k])))),

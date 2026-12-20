@@ -55,8 +55,9 @@ module.exports = {
         <li>chilometri percorsi e chilometri all'anno dall'immatricolazione;</li>
         <li>spesa totale, costo al chilometro, prezzo medio al litro e consumo medio;</li>
         <li>la prossima revisione (4 anni dall'immatricolazione, poi ogni 2), con l'avviso se è scaduta;</li>
-        <li>i grafici dei chilometri nel tempo, della spesa per mese (gli ultimi 12 mesi o un anno a scelta) e della spesa per tipo.</li>
+        <li>il grafico dei chilometri nel tempo.</li>
       </ul>
+      <p>Più sotto, <strong>"Nel periodo"</strong> fa i conti di un periodo a tua scelta: gli ultimi 12 mesi, un anno, oppure "Date a scelta" con il giorno di inizio e di fine. Per quel periodo vedi la spesa, i chilometri percorsi, il costo al chilometro, quante voci hai registrato, il grafico della spesa (per mese, o per anno se il periodo supera i due anni) e il <strong>riepilogo per tipo</strong>: per ogni tipo di voce quante sono, quanto hai speso, che parte della spesa è e la data dell'ultima. Con "Tipo" guardi un tipo solo, per esempio quanto hai speso di carburante quest'anno.</p>
       <p>Il consumo si calcola dal secondo pieno in poi: più rifornimenti registri, più è preciso.</p>`,
 
     gd7t: "7 · Vendere o cedere un'auto",
@@ -141,8 +142,9 @@ module.exports = {
         <li>km driven and km per year since the registration;</li>
         <li>total spent, cost per km, average price per litre and average consumption;</li>
         <li>the next inspection (4 years after the registration, then every 2), with a warning when overdue;</li>
-        <li>charts of the mileage over time, the spending per month (the last 12 months or a year you choose) and the spending by kind.</li>
+        <li>the chart of the mileage over time.</li>
       </ul>
+      <p>Further down, <strong>"In the period"</strong> works out a period of your choice: the last 12 months, a year, or "Dates of your choice" with a first and a last day. For that period you see the spending, the km driven, the cost per km, how many entries you recorded, the spending chart (per month, or per year when the period spans more than two years) and the <strong>summary by kind</strong>: for each kind of entry how many there are, how much you spent, its share of the spending and the latest date. With "Kind" you look at one kind alone, for example how much fuel cost you this year.</p>
       <p>Consumption is worked out from the second fill-up on: the more refuellings you record, the more precise it is.</p>`,
 
     gd7t: "7 · Selling or handing over a car",

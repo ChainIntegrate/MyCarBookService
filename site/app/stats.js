@@ -10,10 +10,12 @@ const DAY = 86400000;
 
 /**
  * entries: [{ data: { kind, date: "YYYY-MM-DD", km, costCents?, litres? }, sealOk }] → the statistics.
- * period: "last12" (the default) or a year ("2025"): what the monthly chart and the spending by kind show.
+ * period: "last12" (the default), a year ("2025") or dates chosen by the owner ({ from, to }, "YYYY-MM-DD", both
+ * included): what the period's figures, its chart and the summary by kind show.
+ * kind: only that kind in the period's spending and chart ("all", the default, for every kind).
  * registered: the car's first registration ("YYYY-MM-DD"), for the km per year and the next inspection.
  */
-function carStats(entries, { now = Date.now(), period = "last12", registered = null } = {}) {
+function carStats(entries, { now = Date.now(), period = "last12", kind = "all", registered = null } = {}) {
   const all = entries.filter((e) => e && e.data && /^\d{4}-\d{2}-\d{2}$/.test(e.data.date))
     .map((e) => ({ ...e.data, km: Number(e.data.km), t: Date.parse(e.data.date), sealOk: e.sealOk !== false, early: Boolean(e.beforeRegistration) }))
     .sort((a, b) => a.t - b.t || a.km - b.km);
@@ -48,25 +50,49 @@ function carStats(entries, { now = Date.now(), period = "last12", registered = n
     if (span > 0) consumption = (litres / span) * 100;
   }
 
-  // The period's months, oldest first, each with what was spent: the last 12 months, or January to December.
+  // The period: its first and last day, and its columns: months, or years when it spans more than 24 months.
+  const range = rangeOf(period, now);
+  const within = (e) => e.date >= range.from && e.date <= range.to;
+  const monthsSpan = (Number(range.to.slice(0, 4)) - Number(range.from.slice(0, 4))) * 12 + Number(range.to.slice(5, 7)) - Number(range.from.slice(5, 7)) + 1;
+  const unit = monthsSpan > 24 ? "year" : "month";
   const monthly = [];
-  const d = new Date(now);
-  const year = /^\d{4}$/.test(String(period)) ? Number(period) : null;
-  for (let i = 0; i < 12; i++) {
-    const m = year ? new Date(year, i, 1) : new Date(d.getFullYear(), d.getMonth() - 11 + i, 1);
-    const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
-    monthly.push({ key, month: m.getMonth(), cents: 0 });
+  if (unit === "month") {
+    for (let i = 0; i < monthsSpan; i++) {
+      const m = new Date(Number(range.from.slice(0, 4)), Number(range.from.slice(5, 7)) - 1 + i, 1);
+      monthly.push({ key: `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`, month: m.getMonth(), year: m.getFullYear(), unit, cents: 0 });
+    }
+  } else {
+    for (let y = Number(range.from.slice(0, 4)); y <= Number(range.to.slice(0, 4)); y++) monthly.push({ key: String(y), month: 0, year: y, unit, cents: 0 });
   }
-  const inPeriod = costs.filter((e) => monthly.some((x) => x.key === e.date.slice(0, 7)));
-  for (const e of inPeriod) monthly.find((x) => x.key === e.date.slice(0, 7)).cents += e.costCents;
+  const column = (e) => monthly.find((x) => x.key === (unit === "month" ? e.date.slice(0, 7) : e.date.slice(0, 4)));
+  const periodCosts = costs.filter(within);
+  const inPeriod = periodCosts.filter((e) => kind === "all" || e.kind === kind);
+  for (const e of inPeriod) { const c = column(e); if (c) c.cents += e.costCents; }
   const spentPeriod = inPeriod.reduce((sum, e) => sum + e.costCents, 0);
   // The years with some spending, the latest first (the choices of the period's menu).
   const years = [...new Set(costs.map((e) => e.date.slice(0, 4)))].sort().reverse();
 
-  // By kind in the period, the largest first.
+  // The period's distance: its first and last sealed reading; its cost per km over every kind of spending.
+  const periodTrack = track.filter((p) => { const d = new Date(p.t).toISOString().slice(0, 10); return d >= range.from && d <= range.to; });
+  const kmPeriod = periodTrack.length > 1 ? periodTrack[periodTrack.length - 1].km - periodTrack[0].km : 0;
+  const spentPeriodAll = periodCosts.reduce((sum, e) => sum + e.costCents, 0);
+  const costPerKmPeriod = kmPeriod > 0 && spentPeriodAll > 0 ? spentPeriodAll / kmPeriod : null;
+
+  // The summary by kind in the period, every kind (the start of the logbook aside): how many entries, how much, the
+  // share of the period's spending, the latest date; the largest spending first.
   const byKindMap = new Map();
-  for (const e of inPeriod) byKindMap.set(e.kind, (byKindMap.get(e.kind) || 0) + e.costCents);
-  const byKind = [...byKindMap].map(([kind, cents]) => ({ kind, cents })).sort((a, b) => b.cents - a.cents);
+  for (const e of all.filter(within)) {
+    if (e.kind === "start") continue;
+    const k = byKindMap.get(e.kind) || { kind: e.kind, cents: 0, count: 0, last: null };
+    k.count += 1;
+    if (Number.isInteger(e.costCents) && e.costCents > 0) k.cents += e.costCents;
+    if (!k.last || e.date > k.last) k.last = e.date;
+    byKindMap.set(e.kind, k);
+  }
+  const byKind = [...byKindMap.values()]
+    .map((k) => ({ ...k, share: spentPeriodAll > 0 ? k.cents / spentPeriodAll : 0 }))
+    .sort((a, b) => b.cents - a.cents || b.count - a.count);
+  const entriesPeriod = byKind.reduce((n, k) => n + k.count, 0);
 
   // Km per year since the first registration: the latest sealed reading over the car's age (from half a year on).
   const reg = registered && /^\d{4}-\d{2}-\d{2}$/.test(registered) ? Date.parse(registered) : null;
@@ -82,7 +108,24 @@ function carStats(entries, { now = Date.now(), period = "last12", registered = n
   else if (reg) nextInspection = addYears(registered, 4);
   const inspectionOverdue = nextInspection ? Date.parse(nextInspection) < now : false;
 
-  return { track, kmDriven, kmPerMonth, kmPerYear, spentTotal, spent12, spentPeriod, costPerKm, pricePerLitre, consumption, monthly, byKind, years, nextInspection, inspectionOverdue, entries: all.length };
+  return { track, kmDriven, kmPerMonth, kmPerYear, spentTotal, spent12, spentPeriod, spentPeriodAll, kmPeriod, costPerKmPeriod, entriesPeriod, range, unit, costPerKm, pricePerLitre, consumption, monthly, byKind, years, nextInspection, inspectionOverdue, entries: all.length };
+}
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/** The period's first and last day ("YYYY-MM-DD", both included). */
+function rangeOf(period, now) {
+  if (period && typeof period === "object") {
+    let from = isDay(period.from) ? period.from : null;
+    let to = isDay(period.to) ? period.to : iso(new Date(now));
+    if (!from) from = `${Number(to.slice(0, 4)) - 1}${to.slice(4)}`;
+    if (from > to) [from, to] = [to, from];
+    return { from, to };
+  }
+  if (/^\d{4}$/.test(String(period))) return { from: `${period}-01-01`, to: `${period}-12-31` };
+  const d = new Date(now);
+  return { from: iso(new Date(d.getFullYear(), d.getMonth() - 11, 1)), to: iso(d) };
 }
 
 /** "YYYY-MM-DD" plus whole years (29 February becomes 28). */
@@ -103,4 +146,4 @@ function vinCheck(vin) {
   return (r === 10 ? "X" : String(r)) === vin[8] ? "ok" : "mismatch";
 }
 
-module.exports = { carStats, vinCheck };
+module.exports = { carStats, vinCheck, rangeOf };
