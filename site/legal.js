@@ -37,6 +37,7 @@ module.exports = {
       <li>Le chiavi che aprono i dati delle tue auto, protette dal tuo ChainIntegrate Account; per le aziende, la chiave dei dati del registro, protetta dalla password scelta dall'azienda e dal suo codice di recupero.</li>
       <li>La chiave del tuo accesso, custodita dall'estensione o dall'app ChainIntegrate Account (vedi la loro informativa).</li>
       <li>Se scegli di tenere aperto il libretto su quel dispositivo: la chiave del libretto già aperta, in una forma che il browser usa ma non lascia copiare, e ciò che stai scrivendo (con le foto già ricodificate), per al massimo 12 ore. Così, se il telefono chiude la pagina, la ritrovi com'era. Non lasciano mai il dispositivo; con "Esci" vengono cancellati subito. Su un dispositivo che usano anche altri, non scegliere questa opzione.</li>
+      <li>Una copia dei file cifrati già letti (schede, voci, foto), per aprirli più in fretta: restano cifrati come nell'archivio, e con "Esci" vengono cancellati.</li>
       <li>La lingua scelta.</li>
     </ul>`,
     pv4t: "4 · Cosa riceve ChainIntegrate, e perché",
@@ -159,6 +160,7 @@ module.exports = {
       <li>The keys that open your cars' data, protected by your ChainIntegrate Account; for businesses, the register's data key, protected by the password the business chooses and its recovery code.</li>
       <li>Your access's key, kept by the ChainIntegrate Account extension or app (see their policy).</li>
       <li>If you choose to keep the logbook open on that device: the logbook's key already opened, in a form the browser uses but does not let anyone copy, and what you are typing (with the photos already re-encoded), for at most 12 hours. So, if the phone closes the page, you find it as it was. They never leave the device; "Sign out" erases them at once. On a device others use too, do not choose this option.</li>
+      <li>A copy of the encrypted files already read (details, entries, photos), to open them faster: they stay encrypted as in the archive, and "Sign out" erases them.</li>
       <li>The language you chose.</li>
     </ul>`,
     pv4t: "4 · What ChainIntegrate receives, and why",

@@ -348,8 +348,11 @@ async function main() {
     await page.getByRole("button", { name: "Indietro" }).click();
     const kept = await page.evaluate(() => new Promise((r) => { const q = indexedDB.open("cartrace"); q.onsuccess = () => { const g = q.result.transaction("device").objectStore("device").get("key"); g.onsuccess = () => r({ type: g.result && g.result.privateKey && g.result.privateKey.type, extractable: g.result && g.result.privateKey && g.result.privateKey.extractable, keys: Object.keys(g.result || {}).sort().join() }); }; }));
     assert(kept.type === "private" && kept.extractable === false && kept.keys === "account,privateKey,publicKey,until", "the device keeps the key as one the browser cannot export, with its account and end time: " + JSON.stringify(kept));
+    const copies = await page.evaluate(async () => (await (await caches.open("cartrace-files")).keys()).length);
+    assert(copies >= 5, "the encrypted files already read are kept on the device, for a page reopened by the phone: " + copies);
     await page.getByRole("button", { name: "Esci" }).click();
     await page.getByText("Sei uscito.").waitFor();
+    assert(!(await page.evaluate(() => caches.has("cartrace-files"))), "signing out erases the files' copies");
     await page.getByRole("button", { name: "Entra con ChainIntegrate Account" }).click();
     await page.getByRole("heading", { name: "Apri il tuo libretto" }).waitFor({ timeout: 30000 });
     assert(true, "signing out closes the logbook on the device: the password is asked again");

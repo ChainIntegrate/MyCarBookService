@@ -214,6 +214,7 @@ async function resumeWork() {
 async function signOut() {
   try { await api("/api/session/end", {}); } catch { /* already out */ }
   await device.forget();
+  try { await caches.delete(FILE_CACHE); } catch { /* none */ }
   Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, connected: false, drafts: {}, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
   render();
 }
@@ -300,13 +301,38 @@ async function recover(form) {
 // ------------------------------------------------------------------ reading the cars
 
 /** A file from ChainIntegrate's gateway, checked against its fingerprint when known. */
+/** fn over items, at most n at a time; the results in the items' order. */
+async function pool(items, n, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } }));
+  return out;
+}
+
+// Files are encrypted and never change (their address comes from their content): this device keeps a copy of each
+// one read (Cache Storage), so a page reopened by the phone does not download them all again. Erased at "Sign out".
+const FILE_CACHE = "cartrace-files";
+async function cachedFetch(url) {
+  let cache = null;
+  try { cache = await caches.open(FILE_CACHE); const hit = await cache.match(url); if (hit) return hit; } catch { /* no cache */ }
+  let res;
+  try { res = await fetch(url); } catch {
+    await new Promise((r) => setTimeout(r, 1500)); // the phone's network waking up after the background: once more
+    res = await fetch(url);
+  }
+  if (res.ok && cache) { try { await cache.put(url, res.clone()); } catch { /* full: read without keeping */ } }
+  return res;
+}
 async function fetchFile(ref, expectHash) {
   const m = /^ipfs:\/\/([A-Za-z0-9]{46,100})$/.exec(ref || "");
   if (!m) throw new Error("ref");
-  const res = await fetch(GATEWAY + m[1]);
+  const res = await cachedFetch(GATEWAY + m[1]);
   if (!res.ok) throw new Error(`file ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  if (expectHash && C.fileHash(bytes) !== expectHash) throw new Error("fingerprint");
+  if (expectHash && C.fileHash(bytes) !== expectHash) {
+    try { (await caches.open(FILE_CACHE)).delete(GATEWAY + m[1]); } catch { /* none */ }
+    throw new Error("fingerprint");
+  }
   return bytes;
 }
 
@@ -364,12 +390,13 @@ async function readCar(tokenId, full) {
   }
   // The details' later versions, each at the time it was sealed (the block's time).
   car.updates = [];
-  for (const l of recordEvents.filter((x) => x.name === "VehicleRecordUpdated")) {
-    const b = await reader.getBlock(l.blockNumber).catch(() => null);
+  const blocks = await pool(recordEvents.filter((x) => x.name === "VehicleRecordUpdated"), 4, async (l) => [l, await reader.getBlock(l.blockNumber).catch(() => null)]);
+  for (const [l, b] of blocks) {
     if (b) car.updates.push({ date: new Date(b.timestamp * 1000).toISOString().slice(0, 10), blockNumber: l.blockNumber, kind: versionKind[l.blockNumber] || "updated" });
   }
   if (full && car.key) {
-    for (const l of logs.filter((x) => x.name === "EntryLogged")) {
+    // The entries' files a few at a time (each is downloaded once per device, then read from its copy).
+    car.entries = await pool(logs.filter((x) => x.name === "EntryLogged"), 4, async (l) => {
       const e = { blockNumber: l.blockNumber, holder: getAddress(l.args.holder), kmCommitment: l.args.kmCommitment, data: null, sealOk: false };
       e.previous = e.holder !== st.account; // written by an earlier owner
       try {
@@ -381,8 +408,8 @@ async function readCar(tokenId, full) {
           e.sealOk = C.kmCommitment(e.data.km, e.data.salt) === l.args.kmCommitment;
         }
       } catch { /* left unreadable */ }
-      car.entries.push(e);
-    }
+      return e;
+    });
     // The story in the order things happened (an old invoice can be added later): by the entry's date, then by when
     // it was sealed. Mileage that goes down in that order, between readable sealed entries, is flagged.
     const day = (e) => (e.data && /^\d{4}-\d{2}-\d{2}$/.test(e.data.date) ? e.data.date : "9999-12-31");
@@ -1017,19 +1044,22 @@ const photoUrls = new Map(); // ref -> object URL, for this page's life
 /** Opens the photos on screen (fetched, checked against their fingerprint, decrypted with the car key). */
 async function loadPhotos() {
   const imgs = [...document.querySelectorAll("img[data-ref]")];
-  for (const img of imgs) {
+  const car = st.car;
+  const one = async (img) => {
     const ref = img.getAttribute("data-ref");
     try {
       if (!photoUrls.has(ref)) {
         const bytes = await fetchFile(ref, img.getAttribute("data-hash"));
         const kid = img.getAttribute("data-kid");
-        const plain = await C.decryptBlob(st.car.keyring[kid] || st.car.key, kid, bytes);
+        const plain = await C.decryptBlob(car.keyring[kid] || car.key, kid, bytes);
         photoUrls.set(ref, URL.createObjectURL(new Blob([plain], { type: "image/jpeg" })));
       }
       img.src = photoUrls.get(ref);
       img.classList.add("ready");
     } catch { img.classList.add("broken"); img.alt = t().photoUnreadable; }
-  }
+  };
+  // Three at a time: quicker than one by one, without flooding a phone's connection.
+  await pool(imgs, 3, one);
 }
 
 // ------------------------------------------------------------------ statistics and charts

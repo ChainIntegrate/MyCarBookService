@@ -13,6 +13,8 @@ h3 { font-size: 1.05rem; margin: 0; }
 .brand { color: var(--text); display: flex; align-items: baseline; gap: 4px; min-width: 0; } .brand:hover { text-decoration: none; }
 .logo { font-size: 1.2rem; font-weight: 750; } .logo b { color: var(--brand); }
 .top-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.brand .dim { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) { .brand .dim { display: none; } } /* on a phone: the name alone, beside the buttons */
 .hero { padding: 36px 0 12px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 16px; }
 .panel h2 { margin-bottom: 8px; }
