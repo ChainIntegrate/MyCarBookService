@@ -68,6 +68,23 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
     return s;
   };
 
+  /**
+   * The account may use CarTrace: a ChainIntegrate Account with CarTrace among its projects (the account service,
+   * cached). Asked at sign-in and again before each write, so a project taken away stops the writes within the hour.
+   * `lenient`: the service unreachable lets the request through (reads only).
+   */
+  async function allowed(account, { lenient = false } = {}) {
+    let r;
+    try { r = await isAccount(account); } catch (e) {
+      log.error("account check:", e.message);
+      if (lenient) return;
+      throw new HttpError(503, "account_service_unavailable");
+    }
+    if (typeof r === "boolean") r = { account: r, cartrace: r };
+    if (!r || !r.account) throw new HttpError(403, "not_an_account");
+    if (!r.cartrace) throw new HttpError(403, "cartrace_not_enabled");
+  }
+
   /** "business" when the session's key is an administrator and the account has an active register. */
   async function tierOf(s) {
     if (!s.admin) return { tier: "owner", registers: null };
@@ -91,9 +108,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
         if (e.code) throw new HttpError(e.code === "bad_signature" ? 401 : 400, e.code);
         throw e;
       }
-      let yes;
-      try { yes = await isAccount(v.account); } catch (e) { log.error("account check:", e.message); throw new HttpError(503, "account_service_unavailable"); }
-      if (!yes) throw new HttpError(403, "not_an_account");
+      await allowed(v.account);
       const admin = await chain.isAdministrator(v.account, v.key);
       setCookie(S.setCookie(config.sessionKey, { account: v.account, key: v.key, admin, exp: v.expires }));
       return { account: v.account, administrator: admin, expires: new Date(v.expires).toISOString() };
@@ -103,6 +118,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
 
     "GET /api/me": async ({ req }) => {
       const s = sessionOf(req);
+      await allowed(s.account, { lenient: true });
       const [cars, t] = await Promise.all([chain.carsOf(s.account), tierOf(s)]);
       const registers = t.registers || (await chain.registersOf(s.account));
       return { account: s.account, administrator: s.admin, cars, carLimit: t.tier === "business" ? null : L.carLimit, registers };
@@ -110,6 +126,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
 
     "POST /api/vehicle-id": async ({ req, body }) => {
       const s = sessionOf(req);
+      await allowed(s.account);
       const vin = normalizeVin(body && body.vin);
       if (!vin) throw new HttpError(400, "bad_request", { problem: "vin" });
       const t = await tierOf(s);
@@ -146,6 +163,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
         who = ethers.getAddress(o.register); tier = "operator";
       } else {
         const s = sessionOf(req);
+        await allowed(s.account);
         who = s.account; tier = (await tierOf(s)).tier;
       }
       if (!minute(`upload:${who}`, 30)) throw new HttpError(429, "rate_limited");
@@ -168,6 +186,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
   routes["GET /api/keys/history"] = async ({ req }) => ({ records: keys.history(sessionOf(req).account) });
   routes["POST /api/keys"] = async ({ req, body }) => {
     const s = sessionOf(req);
+    await allowed(s.account);
     const problem = checkRecord(body && body.record);
     if (problem) throw new HttpError(400, "bad_request", { problem });
     if (!daily.take(s.account, "keys", 20)) throw new HttpError(429, "daily_limit");

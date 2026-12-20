@@ -7,8 +7,11 @@ contracts on a local chain.
 
 ## Who is served
 
-- **ChainIntegrate Accounts only**: at sign-in the account is asked to the account service
-  (`/api/account/check`, with CarTrace's own key); a yes is kept for an hour. Service unreachable: "try later".
+- **ChainIntegrate Accounts with CarTrace only**: at sign-in the account is asked to the account service
+  (`/api/account/check`, with CarTrace's own key); its `projects` must include `cartrace` (or be `null`, every
+  project), otherwise `403 cartrace_not_enabled`. A yes is kept for an hour, and asked again before each write
+  (`/api/vehicle-id`, `/api/files`, `POST /api/keys`) and on `/api/me`, so a project taken away stops an open
+  session within the hour. Service unreachable: "try later" (on `/api/me`, let through).
 - **Owners**: any session. At most 10 cars per private account (`/api/vehicle-id` refuses an 11th), 20 VIN codes
   and 60 uploads (50 MB) a day.
 - **Businesses**: a session signed by an **administrator** key of an account owning an **active** register of the

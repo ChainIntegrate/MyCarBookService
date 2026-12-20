@@ -84,9 +84,14 @@ describe("CarTrace relayer", function () {
     const mails = [];
     const config = { factory: await factory.getAddress(), chainId: 31337, stateFile: path.join(dir, "journal.json"), minBalanceWarn: "0.5", receiptPollMs: 20, limits: { perRegistryPerDay: 6, perIpPerMinute: 1000 },
       handoverAlerts: { [await dealer.getAddress()]: ["ufficio@rossiauto.example"] } };
-    const relayer = createRelayer({ provider: ethers.provider, wallet: relayerSigner, config, sendMail: async (m) => { mails.push(m); }, logger: () => {} });
+    const accountService = { down: false, without: new Set() }; // accounts whose projects leave CarTrace out
+    const checkAccount = async (a) => {
+      if (accountService.down) throw new Error("down");
+      return { account: true, cartrace: !accountService.without.has(ethers.getAddress(a)) };
+    };
+    const relayer = createRelayer({ provider: ethers.provider, wallet: relayerSigner, config, sendMail: async (m) => { mails.push(m); }, logger: () => {}, checkAccount });
     await new Promise((r) => relayer.server.listen(0, "127.0.0.1", r));
-    c = { base: `http://127.0.0.1:${relayer.server.address().port}`, relayer, config, factory, vehicles, dealer, workshop, fakeImpl, dealerUp, newOwnerUp, adminKey, accessKey, staff, stranger, relayerSigner, poor, mails, dir };
+    c = { accountService, base: `http://127.0.0.1:${relayer.server.address().port}`, relayer, config, factory, vehicles, dealer, workshop, fakeImpl, dealerUp, newOwnerUp, adminKey, accessKey, staff, stranger, relayerSigner, poor, mails, dir };
   });
   after(() => c && c.relayer.server.close());
 
@@ -176,6 +181,19 @@ describe("CarTrace relayer", function () {
     const sig2 = await sign(c.adminKey, c.dealer, "CancelOwnershipTransfer", { pendingOwner: newOwner, ...v2 });
     const r2 = await post({ registry: await c.dealer.getAddress(), method: "cancelOwnershipTransferSigned", args: [newOwner, str(v2), sig2] });
     expect((await confirmed(r2.body.hash)).state).to.equal("confirmed");
+  });
+
+  it("refuses new records of a register whose account does not have CarTrace", async () => {
+    const owner = await c.workshop.owner();
+    c.accountService.without.add(owner);
+    try {
+      let r = await post(await recordBody(c.workshop, c.staff, c.staff.address));
+      expect([r.status, r.body.error]).to.deep.equal([403, "this register's account does not have CarTrace"]);
+      c.accountService.without.delete(owner);
+      c.accountService.down = true;
+      r = await post(await recordBody(c.workshop, c.staff, c.staff.address));
+      expect([r.status, r.body.error]).to.deep.equal([503, "the account service does not answer, try again shortly"]);
+    } finally { c.accountService.without.delete(owner); c.accountService.down = false; }
   });
 
   it("keeps to the register's daily limit", async () => {

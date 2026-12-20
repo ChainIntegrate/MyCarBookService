@@ -4,6 +4,7 @@
   "rpcFile": "/etc/cartrace-relay/rpc-url",
   "chainId": 42,
   "factory": "0x0680Cb113E7A11513E60fA970081bEC95D33C5E7",
+  "accountCheck": { "url": "https://account.chainintegrate.it/api/account/check", "keyFile": "/etc/cartrace-relay/account-check-key" },
   "allowedOrigins": [],
   "minBalanceWarn": "0.5",
   "limits": { "perIpPerMinute": 20, "perRegistryPerDay": 300, "perDay": 3000 },

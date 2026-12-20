@@ -1,13 +1,25 @@
 "use strict";
-// Only ChainIntegrate Accounts (docs/DESIGN.md §11.3): asked to the account service (/api/account/check, with
-// CarTrace's own key). A yes is kept for an hour, a no for a minute; the service unreachable means "try later",
-// never "yes".
+// Only ChainIntegrate Accounts with CarTrace (docs/DESIGN.md §11.3): asked to the account service
+// (/api/account/check, with CarTrace's own key). Its answer is { account, projects }: projects null means every
+// project, otherwise the list of the account's projects ("cartrace" among them, or not). A yes is kept for an hour,
+// a no for a minute; the service unreachable means "try later", never "yes".
+const PROJECT = "cartrace";
+
+/** The service's answer, as { account, cartrace }. */
+function readAnswer(out) {
+  const account = !!out && out.account === true;
+  const projects = out && out.projects;
+  const cartrace = account && (projects === null || projects === undefined || (Array.isArray(projects) && projects.includes(PROJECT)));
+  return { account, cartrace };
+}
+
 function createAccountCheck({ url, key, fetchImpl = fetch, yesMs = 3600000, noMs = 60000 }) {
   const cache = new Map();
-  return async function isAccount(address) {
+  /** { account, cartrace } for an address. */
+  return async function checkAccount(address) {
     const k = address.toLowerCase();
     const c = cache.get(k);
-    if (c && c.until > Date.now()) return c.yes;
+    if (c && c.until > Date.now()) return c.answer;
     const res = await fetchImpl(url, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
@@ -15,10 +27,10 @@ function createAccountCheck({ url, key, fetchImpl = fetch, yesMs = 3600000, noMs
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) throw new Error(`account service: ${res.status}`);
-    const yes = (await res.json()).account === true;
-    cache.set(k, { yes, until: Date.now() + (yes ? yesMs : noMs) });
-    return yes;
+    const answer = readAnswer(await res.json());
+    cache.set(k, { answer, until: Date.now() + (answer.cartrace ? yesMs : noMs) });
+    return answer;
   };
 }
 
-module.exports = { createAccountCheck };
+module.exports = { createAccountCheck, readAnswer, PROJECT };

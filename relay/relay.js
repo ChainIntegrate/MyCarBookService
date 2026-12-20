@@ -19,15 +19,18 @@ const { Wallet, JsonRpcProvider, Contract, AbiCoder, getAddress, isAddress, kecc
 const REGISTRY_ABI = require("./abi/ServiceRegistry.json");
 const FACTORY_ABI = require("./abi/ServiceRegistryFactory.json");
 const { redactor } = require("./redact");
+const { createAccountCheck } = require("./accounts");
 
 // What may be sent, with the position of the signature (always last) and of the signer when there is one.
 // setDataSigned is left out until the business area's data keys are fixed (then: a closed list of keys).
+// project: the register's account must have CarTrace among its projects (the account service); cancelling and
+// handing the register over stay open to every owner.
 const METHODS = {
-  recordService: { signer: 1, active: true },
-  shareRecordKey: { signer: 2 },
-  issueVehicle: { signer: 3, active: true, issuer: true },
+  recordService: { signer: 1, active: true, project: true },
+  shareRecordKey: { signer: 2, project: true },
+  issueVehicle: { signer: 3, active: true, issuer: true, project: true },
   cancelNoncesSigned: { by: 2 },
-  setOperatorSigned: {},
+  setOperatorSigned: { project: true },
   transferOwnershipSigned: {},
   cancelOwnershipTransferSigned: {},
   acceptOwnershipSigned: {},
@@ -72,10 +75,15 @@ function loadConfig(file) {
 }
 
 function loadKey(file) {
+  return new Wallet(loadKey.secret(file));
+}
+/** A secret file's content: only its owner may read it. */
+loadKey.secret = (file) => {
+  if (!file) throw new Error("config: a key file is missing");
   const st = fs.statSync(file);
   if (st.mode & 0o077) throw new Error(`${file} is readable by other users: chmod 600 it`);
-  return new Wallet(fs.readFileSync(file, "utf8").trim());
-}
+  return fs.readFileSync(file, "utf8").trim();
+};
 
 // ------------------------------------------------------------------------------------------------
 // The service
@@ -83,9 +91,10 @@ function loadKey(file) {
 
 /**
  * `wallet` is connected to `provider`; `sendMail({ to?, subject, text })` sends an e-mail (to ChainIntegrate
- * when `to` is missing), or is null without SMTP settings.
+ * when `to` is missing), or is null without SMTP settings; `checkAccount(address)` answers { account, cartrace }
+ * from the account service (accounts.js), or is null without config.accountCheck.
  */
-function createRelayer({ provider, wallet, config, sendMail = null, logger = null }) {
+function createRelayer({ provider, wallet, config, sendMail = null, logger = null, checkAccount = null }) {
   // Nothing logged or answered may carry the node's URL and key (ethers writes the request URL into its errors).
   const hide = redactor(config.rpc);
   const baseLog = logger || ((...a) => console.log(new Date().toISOString(), ...a));
@@ -331,6 +340,12 @@ function createRelayer({ provider, wallet, config, sendMail = null, logger = nul
     const reg = new Contract(registry, REGISTRY_ABI, provider);
     if (rule.active && !(await factory.isActive(registry))) throw new Refused("the register's authorization has ended", 403);
     if (rule.issuer && !ISSUER_ROLES.includes(Number(await factory.roleOf(registry)))) throw new Refused("this register's role cannot issue certified cars", 403);
+    if (rule.project && checkAccount) {
+      const owner = await reg.owner();
+      let r;
+      try { r = await checkAccount(owner); } catch (e) { log(`account check: ${hide(e.message)}`); throw new Refused("the account service does not answer, try again shortly", 503); }
+      if (!r.cartrace) throw new Refused("this register's account does not have CarTrace", 403);
+    }
     if (rule.signer !== undefined) {
       const signer = args[rule.signer];
       if (!isAddress(signer) || !(await reg.isAuthorized(signer))) throw new Refused("signer: not the owner nor an authorized phone", 403);
@@ -442,10 +457,15 @@ async function main() {
     if ((await provider.getCode(impl)) === "0x") throw new Error(`the factory's implementation ${impl} has no code`);
     const wallet = loadKey(config.keyFile).connect(provider);
     const mail = require("./mail");
-    const relayer = createRelayer({ provider, wallet, config, sendMail: mail.smtpReady() ? mail.sendMail : null });
+    let checkAccount = null;
+    if (config.accountCheck) {
+      const key = loadKey.secret(config.accountCheck.keyFile);
+      checkAccount = createAccountCheck({ url: config.accountCheck.url || "https://account.chainintegrate.it/api/account/check", key });
+    }
+    const relayer = createRelayer({ provider, wallet, config, sendMail: mail.smtpReady() ? mail.sendMail : null, checkAccount });
     await new Promise((r) => relayer.server.listen(config.listen.port, config.listen.host, r));
     const i0 = await relayer.info();
-    log(`relayer ${i0.relayer} on chain ${i0.chainId}, balance ${i0.balance} LYX, factory ${i0.factory}, mail ${i0.mail ? "on" : "OFF (no SMTP settings)"}`);
+    log(`relayer ${i0.relayer} on chain ${i0.chainId}, balance ${i0.balance} LYX, factory ${i0.factory}, mail ${i0.mail ? "on" : "OFF (no SMTP settings)"}, account check ${checkAccount ? "on" : "OFF (no accountCheck)"}`);
     log(`listening on http://${config.listen.host}:${config.listen.port}`);
     relayer.checkBalance().catch(() => {});
     relayer.watch();
