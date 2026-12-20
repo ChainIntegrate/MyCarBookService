@@ -323,3 +323,13 @@ h3 { font-size: 1.12rem; font-weight: 650; letter-spacing: -0.01em; }
 .legal-body ul { padding-left: 20px; margin: 10px 0; }
 .legal-body li { margin: 8px 0; }
 .legal-body b { color: #fff; }
+/* The guide (guida.html): its contents and numbered steps */
+.legal-body ol { padding-left: 22px; margin: 10px 0; }
+.legal-body li { margin: 6px 0; }
+.legal-body p { margin: 10px 0; }
+.guide-toc { margin: 28px 0 8px; padding: 18px 22px; border: 1px solid var(--line, #1c2630); border-radius: 14px; }
+.guide-toc h2 { font-size: 1.05rem; margin: 0 0 8px; }
+.guide-toc ul { margin: 0; padding: 0; list-style: none; columns: 2 260px; column-gap: 28px; }
+.guide-toc li { margin: 4px 0; break-inside: avoid; }
+.guide-toc a { color: var(--text); }
+.guide-end { margin-top: 36px; }

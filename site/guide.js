@@ -1,0 +1,177 @@
+// The words of CarTrace's guide for private owners (guida.html), in Italian and English. It follows the owners' space
+// (/app/) as it is: when a step changes there (site/app), this guide changes with it. Like every client page it never
+// names the technology underneath (scripts/build-site.js refuses one that does).
+
+module.exports = {
+  it: {
+    gdTitle: "Guida · CarTrace",
+    gdDescription: "Come si usa CarTrace: l'account, la chiave del libretto, le auto, le voci con le foto, le statistiche, la vendita, il telefono.",
+    gdH1: "Guida al libretto",
+    gdSub: "Tutto quello che serve per usare CarTrace da privato, passo per passo. Le parole tra virgolette sono quelle che trovi sui pulsanti.",
+    gdToc: "In questa guida",
+    gdOpen: "Apri il tuo libretto",
+
+    gd1t: "1 · Prima di iniziare: l'account",
+    gd1: `<p>Per entrare in CarTrace usi il <strong>ChainIntegrate Account</strong>, su invito. Si crea dal computer, su <a href="https://account.chainintegrate.it/" rel="noopener">account.chainintegrate.it</a>, con l'estensione per il browser: bastano il codice di invito e un minuto.</p>
+      <p>Poi puoi aggiungere altri dispositivi all'account:</p>
+      <ul>
+        <li><strong>Un altro computer</strong>, con l'estensione.</li>
+        <li><strong>Il telefono</strong>, con l'app ChainIntegrate Account per Android: la colleghi inquadrando il QR che l'estensione ti mostra.</li>
+      </ul>
+      <p>Ogni dispositivo si collega come <strong>accesso</strong> o come <strong>amministratore</strong>. Con un accesso fai quasi tutto: aggiungi auto, voci e foto. Vendere un'auto e riceverla, invece, si confermano solo da un dispositivo amministratore: così chi trova il tuo telefono sbloccato non può cederla.</p>`,
+
+    gd2t: "2 · Entrare e creare la chiave del libretto",
+    gd2: `<ol>
+        <li>Apri <a href="/app/">cartrace.chainintegrate.it/app/</a> (dal telefono: l'icona di CarTrace nell'app) e premi "Entra con ChainIntegrate Account". Confermi l'accesso nella finestra dell'account. L'accesso dura 7 giorni.</li>
+        <li>La prima volta crei la <strong>chiave del libretto</strong>: apre i dati delle tue auto da ogni tuo dispositivo. Scegli una password di almeno 10 caratteri che non usi altrove. ChainIntegrate non la conosce e non può recuperarla.</li>
+        <li>CarTrace ti mostra il <strong>codice di recupero</strong>: 24 parole. Scrivile su carta e conservale in un posto sicuro; non fotografarle e non salvarle sul computer. Per controllo ti chiede di riscriverne tre.</li>
+      </ol>
+      <p>Le volte successive basta la password. Se lasci la spunta su "Tieni aperto il libretto su questo dispositivo per 12 ore", per 12 ore non te la chiede, e se il telefono chiude la pagina ritrovi quello che stavi scrivendo. Su un dispositivo che usano anche altri togli la spunta; "Esci" chiude subito il libretto.</p>`,
+
+    gd3t: "3 · Aggiungere un'auto",
+    gd3: `<p>Da "Le mie auto" premi "Aggiungi un'auto" e compila:</p>
+      <ul>
+        <li><strong>Numero di telaio</strong> (17 caratteri, sul libretto di circolazione alla voce E). Non viene mai pubblicato: l'auto è riconosciuta da un codice anonimo che ne deriva. Se il controllo del telaio non torna, CarTrace te lo segnala.</li>
+        <li><strong>Marca, modello</strong> e, se vuoi, l'allestimento.</li>
+        <li><strong>Data di immatricolazione</strong> (voce B del libretto di circolazione): da qui partono la storia dell'auto, i chilometri all'anno e la scadenza della revisione.</li>
+        <li><strong>Targa</strong> e <strong>chilometri attuali</strong>.</li>
+      </ul>
+      <p>Premi "Salva l'auto": prima di scrivere qualcosa CarTrace ti mostra il riepilogo. Controllalo bene e premi "Conferma e sigilla". Se l'auto è già nel tuo libretto, o è già stata consegnata certificata da un'azienda, il riepilogo te lo dice.</p>
+      <p>Il libretto gratuito tiene fino a <strong>10 auto</strong>.</p>`,
+
+    gd4t: "4 · Le voci: rifornimenti, lavori, chilometri",
+    gd4: `<p>Apri l'auto e premi "Nuova voce". Scegli il tipo (rifornimento, manutenzione, riparazione, gomme, revisione, solo chilometri, nota), la data e i chilometri del contachilometri; poi, se servono, la spesa, i litri e una nota.</p>
+      <p>Puoi aggiungere fino a <strong>3 foto</strong> (per ora solo immagini, non PDF): lo scontrino, la fattura, il contachilometri. Prima di partire dal telefono vengono ricodificate (perdono posizione, modello del telefono e altri dati nascosti) e cifrate: le vedi tu, e chi riceverà l'auto se gliele passi.</p>
+      <p>"Salva la voce" ti mostra il riepilogo; "Conferma e sigilla" la scrive. I chilometri vengono <strong>sigillati</strong>: chi comprerà l'auto potrà verificare che non sono stati abbassati.</p>
+      <p><strong>Le voci non si modificano e non si cancellano.</strong> Un errore si corregge aggiungendo un'altra voce: quella sbagliata resta, e CarTrace la segnala da sola se ha chilometri più bassi della voce precedente o una data anteriore all'immatricolazione. Le voci segnalate non contano nelle statistiche.</p>
+      <p>Le voci si mettono in ordine di data: puoi aggiungere anche un rifornimento o un tagliando di mesi fa.</p>`,
+
+    gd5t: "5 · Correggere la scheda dell'auto",
+    gd5: `<p>Se nella scheda manca qualcosa (la data di immatricolazione, la targa nuova) premi "Modifica la scheda", poi "Controlla le modifiche". Il riepilogo mostra solo ciò che cambia, prima → dopo. Alla conferma viene sigillata una nuova versione; quella precedente resta nella storia.</p>`,
+
+    gd6t: "6 · Le statistiche",
+    gd6: `<p>Sotto la scheda trovi i conti dell'auto, calcolati sul tuo dispositivo dalle tue voci:</p>
+      <ul>
+        <li>chilometri percorsi e chilometri all'anno dall'immatricolazione;</li>
+        <li>spesa totale, costo al chilometro, prezzo medio al litro e consumo medio;</li>
+        <li>la prossima revisione (4 anni dall'immatricolazione, poi ogni 2), con l'avviso se è scaduta;</li>
+        <li>i grafici dei chilometri nel tempo, della spesa per mese (gli ultimi 12 mesi o un anno a scelta) e della spesa per tipo.</li>
+      </ul>
+      <p>Il consumo si calcola dal secondo pieno in poi: più rifornimenti registri, più è preciso.</p>`,
+
+    gd7t: "7 · Vendere o cedere un'auto",
+    gd7: `<ol>
+        <li>Chi riceve l'auto deve avere un ChainIntegrate Account ed essere entrato in CarTrace almeno una volta, creando la chiave del libretto. In "Le mie auto" vede il nome con cui lo trovi, per esempio <strong>@Mario#e7f1</strong>.</li>
+        <li>Da un dispositivo <strong>amministratore</strong>, apri l'auto e premi "Vendi o cedi". Cerca il nome e scegli il profilo giusto: le quattro lettere dopo il # distinguono due persone con lo stesso nome.</li>
+        <li>Scegli se passare anche le tue voci. Se sì, chi riceve legge tutta la storia con le foto; se no, vede solo quante sono e chi le ha scritte.</li>
+        <li>"Controlla l'offerta", poi "Conferma e offri". L'auto resta tua finché l'altro non accetta; fino ad allora puoi premere "Annulla l'offerta". Attenzione: chi riceve l'offerta legge subito la scheda (e le voci, se le passi), anche se poi annulli.</li>
+        <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda e preme "Ricevi l'auto".</li>
+      </ol>
+      <p>Nessuno può mandarti un'auto senza il tuo sì.</p>`,
+
+    gd8t: "8 · Dal telefono",
+    gd8: `<p>Nell'app ChainIntegrate Account, l'icona di CarTrace apre il tuo libretto. Funziona come dal computer; ogni operazione la confermi nella finestra dell'app, con impronta, volto o PIN.</p>
+      <ul>
+        <li>Per le foto, "Scegli file" ti lascia usare la fotocamera o la galleria.</li>
+        <li>Se lasci l'app in sospeso, Android può chiudere la pagina: con il libretto tenuto aperto la ritrovi com'era, con quello che stavi scrivendo.</li>
+        <li>Per vendere o ricevere un'auto dal telefono, il telefono deve essere collegato come amministratore; altrimenti usa il computer.</li>
+      </ul>`,
+
+    gd9t: "9 · Se perdi la password o il telefono",
+    gd9: `<ul>
+        <li><strong>Password dimenticata</strong>: nella schermata "Apri il tuo libretto" premi "Ho perso la password", scrivi le 24 parole del codice di recupero e scegli una nuova password. Vale da subito su tutti i tuoi dispositivi.</li>
+        <li><strong>Telefono o computer persi</strong>: dall'account togli il dispositivo perso. Le tue auto e la tua storia non stanno sul dispositivo: su quello nuovo entri e apri il libretto con la password.</li>
+        <li><strong>Password e codice di recupero persi entrambi</strong>: le auto restano tue, e la loro storia pubblica resta, ma i contenuti cifrati (voci, foto, targa) non si possono più aprire. Nessuno, nemmeno ChainIntegrate, può recuperarli. Per questo il codice va scritto su carta.</li>
+      </ul>`,
+
+    gd10t: "10 · Domande e aiuto",
+    gd10: `<p>Per un dubbio, un errore o un'idea scrivi a <a href="mailto:info@chainintegrate.it">info@chainintegrate.it</a>. Se qualcosa non funziona, indica il messaggio che vedi sullo schermo.</p>
+      <p>Come trattiamo i tuoi dati lo trovi nell'<a href="/privacy.html">informativa privacy</a>; le regole del servizio nei <a href="/termini.html">termini</a>.</p>`,
+  },
+
+  en: {
+    gdTitle: "Guide · CarTrace",
+    gdDescription: "How to use CarTrace: the account, the logbook's key, the cars, entries with photos, statistics, selling, the phone.",
+    gdH1: "The logbook guide",
+    gdSub: "Everything you need to use CarTrace as a private owner, step by step. Words in quotes are the ones on the buttons.",
+    gdToc: "In this guide",
+    gdOpen: "Open your logbook",
+
+    gd1t: "1 · Before you start: the account",
+    gd1: `<p>You sign in to CarTrace with the <strong>ChainIntegrate Account</strong>, by invitation. You create it from a computer, on <a href="https://account.chainintegrate.it/" rel="noopener">account.chainintegrate.it</a>, with the browser extension: an invitation code and a minute are enough.</p>
+      <p>Then you can add more devices to the account:</p>
+      <ul>
+        <li><strong>Another computer</strong>, with the extension.</li>
+        <li><strong>Your phone</strong>, with the ChainIntegrate Account app for Android: you link it by scanning the QR code the extension shows you.</li>
+      </ul>
+      <p>Each device is linked as an <strong>access</strong> or as an <strong>administrator</strong>. With an access you do almost everything: add cars, entries and photos. Selling a car and receiving one, though, are confirmed only from an administrator device: so whoever finds your phone unlocked cannot hand your car over.</p>`,
+
+    gd2t: "2 · Signing in and creating the logbook's key",
+    gd2: `<ol>
+        <li>Open <a href="/app/">cartrace.chainintegrate.it/app/</a> (on the phone: CarTrace's icon in the app) and press "Sign in with ChainIntegrate Account". Confirm the sign-in in the account's window. It lasts 7 days.</li>
+        <li>The first time you create the <strong>logbook's key</strong>: it opens your cars' data from each of your devices. Choose a password of at least 10 characters that you use nowhere else. ChainIntegrate does not know it and cannot recover it.</li>
+        <li>CarTrace shows you the <strong>recovery code</strong>: 24 words. Write them on paper and keep them somewhere safe; do not photograph them or save them on the computer. To check, it asks you to type three of them.</li>
+      </ol>
+      <p>From then on the password is enough. If you leave "Keep the logbook open on this device for 12 hours" ticked, it is not asked for 12 hours, and if the phone closes the page you find what you were typing. On a device others use too, untick it; "Sign out" closes the logbook at once.</p>`,
+
+    gd3t: "3 · Adding a car",
+    gd3: `<p>From "My cars" press "Add a car" and fill in:</p>
+      <ul>
+        <li>The <strong>VIN</strong> (17 characters, on the registration document under E). It is never published: the car is known by an anonymous code derived from it. If the VIN's check does not add up, CarTrace tells you.</li>
+        <li><strong>Make, model</strong> and, if you like, the trim.</li>
+        <li>The <strong>registration date</strong> (B on the registration document): the car's story, the km per year and the inspection's due date start from it.</li>
+        <li>The <strong>plate</strong> and the <strong>current mileage</strong>.</li>
+      </ul>
+      <p>Press "Save the car": before anything is written CarTrace shows you a summary. Check it carefully and press "Confirm and seal". If the car is already in your logbook, or was already delivered certified by a business, the summary tells you.</p>
+      <p>The free logbook holds up to <strong>10 cars</strong>.</p>`,
+
+    gd4t: "4 · Entries: refuelling, work, mileage",
+    gd4: `<p>Open the car and press "New entry". Choose the kind (fuel, maintenance, repair, tyres, inspection, mileage only, note), the date and the odometer's reading; then, if needed, the cost, the litres and a note.</p>
+      <p>You can add up to <strong>3 photos</strong> (pictures only for now, no PDF): the receipt, the invoice, the odometer. Before they leave the phone they are re-encoded (losing location, phone model and other hidden data) and encrypted: you see them, and so does whoever receives the car if you hand them over.</p>
+      <p>"Save the entry" shows you the summary; "Confirm and seal" writes it. The mileage is <strong>sealed</strong>: whoever buys the car can check it was never lowered.</p>
+      <p><strong>Entries cannot be changed or deleted.</strong> A mistake is corrected by adding another entry: the wrong one stays, and CarTrace flags it by itself if its mileage is lower than the entry before or its date is before the registration. Flagged entries do not count in the statistics.</p>
+      <p>Entries are sorted by date: you can add a refuelling or a service from months ago too.</p>`,
+
+    gd5t: "5 · Correcting the car's details",
+    gd5: `<p>If something is missing in the details (the registration date, a new plate) press "Edit the details", then "Check the changes". The summary shows only what changes, before → after. On confirming, a new version is sealed; the earlier one stays in the story.</p>`,
+
+    gd6t: "6 · Statistics",
+    gd6: `<p>Under the details you find the car's figures, worked out on your device from your entries:</p>
+      <ul>
+        <li>km driven and km per year since the registration;</li>
+        <li>total spent, cost per km, average price per litre and average consumption;</li>
+        <li>the next inspection (4 years after the registration, then every 2), with a warning when overdue;</li>
+        <li>charts of the mileage over time, the spending per month (the last 12 months or a year you choose) and the spending by kind.</li>
+      </ul>
+      <p>Consumption is worked out from the second fill-up on: the more refuellings you record, the more precise it is.</p>`,
+
+    gd7t: "7 · Selling or handing over a car",
+    gd7: `<ol>
+        <li>Whoever receives the car needs a ChainIntegrate Account and must have signed in to CarTrace at least once, creating the logbook's key. In "My cars" they see the name you find them by, for example <strong>@Mario#e7f1</strong>.</li>
+        <li>From an <strong>administrator</strong> device, open the car and press "Sell or hand over". Search the name and pick the right profile: the four characters after the # tell apart two people with the same name.</li>
+        <li>Choose whether to hand over your entries too. If yes, the receiver reads the whole story with its photos; if not, they see only how many there are and who wrote them.</li>
+        <li>"Check the offer", then "Confirm and offer". The car stays yours until the other accepts; until then you can press "Cancel the offer". Mind: the receiver reads the details (and the entries, if you hand them over) at once, even if you cancel later.</li>
+        <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details and presses "Receive the car".</li>
+      </ol>
+      <p>Nobody can send you a car without your yes.</p>`,
+
+    gd8t: "8 · On the phone",
+    gd8: `<p>In the ChainIntegrate Account app, CarTrace's icon opens your logbook. It works as on the computer; you confirm each operation in the app's window, with fingerprint, face or PIN.</p>
+      <ul>
+        <li>For photos, "Choose file" lets you use the camera or the gallery.</li>
+        <li>If you leave the app in the background, Android may close the page: with the logbook kept open you find it as it was, with what you were typing.</li>
+        <li>To sell or receive a car from the phone, the phone must be linked as an administrator; otherwise use the computer.</li>
+      </ul>`,
+
+    gd9t: "9 · If you lose the password or the phone",
+    gd9: `<ul>
+        <li><strong>Forgotten password</strong>: on the "Open your logbook" screen press "I lost the password", type the 24 words of the recovery code and choose a new password. It holds at once on all your devices.</li>
+        <li><strong>Lost phone or computer</strong>: remove the lost device from the account. Your cars and their story are not on the device: on the new one you sign in and open the logbook with the password.</li>
+        <li><strong>Both password and recovery code lost</strong>: the cars stay yours, and their public story stays, but the encrypted contents (entries, photos, plate) can no longer be opened. Nobody, not even ChainIntegrate, can recover them. This is why the code goes on paper.</li>
+      </ul>`,
+
+    gd10t: "10 · Questions and help",
+    gd10: `<p>For a doubt, a mistake or an idea write to <a href="mailto:info@chainintegrate.it">info@chainintegrate.it</a>. If something does not work, tell us the message you see on the screen.</p>
+      <p>How we handle your data is in the <a href="/en/privacy.html">privacy notice</a>; the service's rules in the <a href="/en/termini.html">terms</a>.</p>`,
+  },
+};
