@@ -269,6 +269,10 @@ the owner's data has its own key, as a business's register (GasTrace §5):
   it cannot open, keeps every earlier version (a change of password appends one, the public key never changes), and
   answers the public key to anyone signed in;
 - a new device: the password (or the recovery code) opens the private key; nothing is copied between devices.
+- on the device, if the owner ticks "keep the logbook open" (decision of 20 December 2026, for the ChainIntegrate
+  Account app, whose pages Android may close in the background): the opened private key as a non-extractable
+  CryptoKey in IndexedDB, with the account, the public key and an end time 12 hours later, and the form being typed
+  (photos included); erased at "Sign out", at the end time, or if the account or the key differ. Never sent.
 - Lost password and recovery code: the encrypted contents cannot be opened again; the cars and their public story
   stay.
 

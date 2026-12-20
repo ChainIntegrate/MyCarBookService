@@ -12,7 +12,7 @@ const ACC_TERMS = "https://account.chainintegrate.it/termini.html";
 
 module.exports = {
   it: {
-    legalUpdated: "Ultimo aggiornamento: 20 dicembre 2026 (le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto).",
+    legalUpdated: "Ultimo aggiornamento: 20 dicembre 2026 (le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto, il libretto tenuto aperto sul dispositivo).",
     legalBack: "Torna a CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Termini di servizio",
@@ -36,11 +36,12 @@ module.exports = {
     pv3: `<ul>
       <li>Le chiavi che aprono i dati delle tue auto, protette dal tuo ChainIntegrate Account; per le aziende, la chiave dei dati del registro, protetta dalla password scelta dall'azienda e dal suo codice di recupero.</li>
       <li>La chiave del tuo accesso, custodita dall'estensione o dall'app ChainIntegrate Account (vedi la loro informativa).</li>
+      <li>Se scegli di tenere aperto il libretto su quel dispositivo: la chiave del libretto già aperta, in una forma che il browser usa ma non lascia copiare, e ciò che stai scrivendo (con le foto già ricodificate), per al massimo 12 ore. Così, se il telefono chiude la pagina, la ritrovi com'era. Non lasciano mai il dispositivo; con "Esci" vengono cancellati subito. Su un dispositivo che usano anche altri, non scegliere questa opzione.</li>
       <li>La lingua scelta.</li>
     </ul>`,
     pv4t: "4 · Cosa riceve ChainIntegrate, e perché",
     pv4: `<ul>
-      <li><b>Quando entri</b>: l'indirizzo del tuo account e la firma del messaggio di accesso. Il servizio verifica la firma e chiede al servizio degli account che l'account sia un ChainIntegrate Account; poi ti dà un cookie tecnico di sessione, valido al massimo 7 giorni. Base giuridica: esecuzione del servizio richiesto (art. 6.1.b GDPR).</li>
+      <li><b>Quando entri</b>: l'indirizzo del tuo account e la firma del messaggio di accesso. Il servizio verifica la firma e chiede al servizio degli account che l'account sia un ChainIntegrate Account con CarTrace attivo (lo chiede di nuovo, al più ogni ora, prima di salvare); poi ti dà un cookie tecnico di sessione, valido al massimo 7 giorni. Base giuridica: esecuzione del servizio richiesto (art. 6.1.b GDPR).</li>
       <li><b>Quando aggiungi un'auto</b>: il numero di telaio, solo per calcolare il codice anonimo e rispondere subito. Non viene salvato, né scritto nei registri del server. Base: esecuzione del servizio.</li>
       <li><b>Quando salvi una voce o una foto</b>: solo il contenuto già cifrato dal tuo dispositivo. Il servizio controlla che sia davvero cifrato (rifiuta tutto ciò che arriva in chiaro), lo mette nell'archivio dei file (punto 5) e annota l'indirizzo dell'account, il tipo di file, la dimensione e la data, per i limiti d'uso e per la pulizia dei file mai usati. Base: esecuzione del servizio.</li>
       <li><b>Le foto</b> (fino a 3 per voce, per esempio la fattura o lo scontrino; per ora solo immagini, non PDF): prima di lasciare il tuo dispositivo vengono ricodificate, così perdono la posizione, il modello del telefono, la data di scatto e gli altri dati nascosti, e poi cifrate con la chiave dell'auto. Fotografa solo ciò che serve: evita documenti con dati di altre persone.</li>
@@ -134,7 +135,7 @@ module.exports = {
   },
 
   en: {
-    legalUpdated: "Last updated: 20 December 2026 (photos in the logbook's entries, finding by name whoever receives a car).",
+    legalUpdated: "Last updated: 20 December 2026 (photos in the logbook's entries, finding by name whoever receives a car, the logbook kept open on the device).",
     legalBack: "Back to CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Terms of service",
@@ -157,11 +158,12 @@ module.exports = {
     pv3: `<ul>
       <li>The keys that open your cars' data, protected by your ChainIntegrate Account; for businesses, the register's data key, protected by the password the business chooses and its recovery code.</li>
       <li>Your access's key, kept by the ChainIntegrate Account extension or app (see their policy).</li>
+      <li>If you choose to keep the logbook open on that device: the logbook's key already opened, in a form the browser uses but does not let anyone copy, and what you are typing (with the photos already re-encoded), for at most 12 hours. So, if the phone closes the page, you find it as it was. They never leave the device; "Sign out" erases them at once. On a device others use too, do not choose this option.</li>
       <li>The language you chose.</li>
     </ul>`,
     pv4t: "4 · What ChainIntegrate receives, and why",
     pv4: `<ul>
-      <li><b>When you sign in</b>: your account's address and the signature of the sign-in message. The service checks the signature and asks the account service that the account is a ChainIntegrate Account; then it gives you a technical session cookie, valid for at most 7 days. Legal basis: performing the service requested (Art. 6.1.b GDPR).</li>
+      <li><b>When you sign in</b>: your account's address and the signature of the sign-in message. The service checks the signature and asks the account service that the account is a ChainIntegrate Account with CarTrace active (asking again, at most hourly, before saving); then it gives you a technical session cookie, valid for at most 7 days. Legal basis: performing the service requested (Art. 6.1.b GDPR).</li>
       <li><b>When you add a car</b>: the VIN, only to compute the anonymous code and answer at once. It is not stored, nor written to the server's logs. Basis: performing the service.</li>
       <li><b>When you save an entry or a photo</b>: only the content already encrypted by your device. The service checks that it really is encrypted (it refuses anything in clear), puts it in the file archive (section 5) and notes the account's address, the kind of file, its size and the date, for the usage limits and to clean up files never used. Basis: performing the service.</li>
       <li><b>Photos</b> (up to 3 per entry, for example the invoice or the receipt; for now pictures only, no PDF): before they leave your device they are re-encoded, so they lose the location, the phone's model, the time taken and other hidden data, and then encrypted with the car's key. Photograph only what is needed: avoid documents with other people's data.</li>

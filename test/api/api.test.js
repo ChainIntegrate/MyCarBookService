@@ -62,6 +62,7 @@ describe("CarTrace /api/", function () {
     const upstream = [];
     const accounts = new Set([await ownerUp.getAddress(), await bizUp.getAddress()]);
     let accountServiceUp = true;
+    const withoutCartrace = new Set(); // accounts whose projects leave CarTrace out
     const config = {
       chainId: Number(chainId), origin: ORIGIN, rpc: "https://rpc.chainintegrate.it/rpc/SECRET", domain: "cartrace.chainintegrate.it",
       vinKey: Buffer.alloc(32, 7), sessionKey: "s".repeat(40), dataDir: dir,
@@ -70,7 +71,11 @@ describe("CarTrace /api/", function () {
     const app = createApp({
       config,
       chain: createChain({ provider: ethers.provider, factory: await factory.getAddress(), vehicleRegistry: await vehicles.getAddress() }),
-      isAccount: async (a) => { if (!accountServiceUp) throw new Error("down"); return accounts.has(ethers.getAddress(a)); },
+      isAccount: async (a) => {
+        if (!accountServiceUp) throw new Error("down");
+        const yes = accounts.has(ethers.getAddress(a));
+        return { account: yes, cartrace: yes && !withoutCartrace.has(ethers.getAddress(a)) };
+      },
       ipfsAdd: async (bytes) => { pinned.push(bytes); return "Qm" + String(pinned.length).padStart(44, "0"); },
       ledger: { append: (e) => fs.appendFileSync(path.join(dir, "pins.jsonl"), JSON.stringify(e) + "\n") },
       log: { error() {} },
@@ -92,7 +97,7 @@ describe("CarTrace /api/", function () {
       const ch = await call("POST", "/api/session/challenge", { address: await up.getAddress() });
       return call("POST", "/api/session", { message: ch.body.message, ticket: ch.body.ticket, signature: await key.signMessage(ch.body.message) });
     }
-    ctx = { upstream, server, call, signIn, ownerUp, bizUp, strangerUp, ownerKey, accessKey, bizKey, bizAccess, staff, strangerKey, register, regAddr, factory, pinned, dir, config, setAccountService: (up) => { accountServiceUp = up; } };
+    ctx = { upstream, server, call, signIn, ownerUp, bizUp, strangerUp, ownerKey, accessKey, bizKey, bizAccess, staff, strangerKey, register, regAddr, factory, pinned, dir, config, setAccountService: (up) => { accountServiceUp = up; }, setCartrace: (a, on) => (on ? withoutCartrace.delete(a) : withoutCartrace.add(a)) };
   });
 
   after(() => ctx && ctx.server.close());
@@ -142,6 +147,27 @@ describe("CarTrace /api/", function () {
       const r = await ctx.signIn(ctx.strangerUp, ctx.strangerKey);
       expect(r.status).to.equal(403);
       expect(r.body.error).to.equal("not_an_account");
+    });
+    it("refuses an account without CarTrace among its projects, at sign-in and on writes", async () => {
+      const owner = await ctx.ownerUp.getAddress();
+      const before = await ctx.signIn(ctx.ownerUp, ctx.accessKey);
+      ctx.setCartrace(owner, false);
+      try {
+        let r = await ctx.signIn(ctx.ownerUp, ctx.ownerKey);
+        expect([r.status, r.body.error]).to.deep.equal([403, "cartrace_not_enabled"]);
+        r = await ctx.call("POST", "/api/vehicle-id", { vin: VIN }, { cookie: before.cookie }); // an earlier session
+        expect([r.status, r.body.error]).to.deep.equal([403, "cartrace_not_enabled"]);
+        r = await ctx.call("GET", "/api/me", null, { cookie: before.cookie });
+        expect([r.status, r.body.error]).to.deep.equal([403, "cartrace_not_enabled"]);
+      } finally { ctx.setCartrace(owner, true); }
+    });
+    it("reads the account service's projects", () => {
+      const { readAnswer } = require("../../api/lib/accounts");
+      expect(readAnswer({ account: true, projects: null })).to.deep.equal({ account: true, cartrace: true });
+      expect(readAnswer({ account: true })).to.deep.equal({ account: true, cartrace: true });
+      expect(readAnswer({ account: true, projects: ["gastrace", "cartrace"] })).to.deep.equal({ account: true, cartrace: true });
+      expect(readAnswer({ account: true, projects: ["gastrace"] })).to.deep.equal({ account: true, cartrace: false });
+      expect(readAnswer({ account: false, projects: null })).to.deep.equal({ account: false, cartrace: false });
     });
     it("refuses a key that is not the account's", async () => {
       const r = await ctx.signIn(ctx.ownerUp, ctx.strangerKey);

@@ -47,6 +47,12 @@ Then, for every operation:
 The network: ChainIntegrate's node (`rpcFile`, `/etc/cartrace-relay/rpc-url`, with the relayer's own key), never a
 public node.
 
+Only accounts with CarTrace: before a new record, a certified car, a record key or a staff phone, the register's
+owner account is asked to the account service (`accountCheck`: `/api/account/check` with CarTrace's key, the same
+as the API's; a yes is kept for an hour). Its `projects` must include `cartrace` (or be `null`, every project); the
+service unreachable means "try again shortly". Cancelling and handing the register over stay open. Without
+`accountCheck` the relayer does not ask (the start line says "account check OFF").
+
 Origins: the site itself (same origin) and `allowedOrigins` (the staff app, later); any other site is refused.
 
 ## E-mails
@@ -67,6 +73,7 @@ sudo node relay.js new-key /etc/cartrace-relay/relayer.key   # prints the relaye
 sudo chown cartrace-relay:cartrace-relay /etc/cartrace-relay/relayer.key
 read -rs -p "Node key for cartrace-relay: " K; echo; printf 'https://rpc.chainintegrate.it/rpc/%s\n' "$K" | sudo install -m 640 -o root -g cartrace-relay /dev/stdin /etc/cartrace-relay/rpc-url; unset K
 sudo install -m 640 -o root -g cartrace-relay config.example.json /etc/cartrace-relay/config.json
+sudo install -m 600 -o cartrace-relay -g cartrace-relay /etc/cartrace-api/account-check-key /etc/cartrace-relay/account-check-key
 sudo install -m 600 -o cartrace-relay -g cartrace-relay smtp.env.example /etc/cartrace-relay/smtp.env   # then the password
 sudo cp cartrace-relay.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cartrace-relay
 ```

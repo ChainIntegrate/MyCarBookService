@@ -31,6 +31,13 @@ function assert(cond, msg) {
   console.log("  ok  " + msg);
 }
 
+/** Opens the logbook with its password, without keeping it open on the device (unless keep). */
+async function openLogbook(pg, password, keep = false) {
+  await pg.getByLabel("Password", { exact: true }).fill(password);
+  await pg.getByLabel(/Tieni aperto il libretto/).setChecked(keep);
+  await pg.getByRole("button", { name: "Apri", exact: true }).click();
+}
+
 async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
   const node = spawn(process.execPath, [require.resolve("hardhat/internal/cli/cli"), "node", "--port", "8546"], { cwd: ROOT, stdio: "ignore" });
@@ -138,6 +145,8 @@ async function main() {
     await page.getByText("La password deve avere almeno 10 caratteri.").waitFor();
     await page.getByLabel("Password (almeno 10 caratteri)").fill(PASSWORD);
     await page.getByLabel("Ripeti la password").fill(PASSWORD);
+    assert(await page.getByLabel(/Tieni aperto il libretto su questo dispositivo per 12 ore/).isChecked(), "keeping the logbook open on the device is offered, ticked");
+    await page.getByLabel(/Tieni aperto il libretto/).uncheck();
     await page.getByRole("button", { name: "Crea la chiave" }).click();
     await page.locator("h2:text('Il tuo codice di recupero'), .msg.err").first().waitFor({ timeout: 30000 });
     if (await page.locator(".msg.err").count()) throw new Error("the page says: " + (await page.locator(".msg.err").innerText()));
@@ -308,26 +317,49 @@ async function main() {
     // Coming back: the session stays, the key asks for the password.
     await page.goto(url);
     await page.getByRole("heading", { name: "Apri il tuo libretto" }).waitFor();
-    await page.getByLabel("Password").fill("password sbagliata");
-    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(page, "password sbagliata");
     await page.getByText("Password non corretta.").waitFor({ timeout: 30000 });
-    await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(page, PASSWORD, true);
     await page.getByRole("button", { name: /Fiat Panda/ }).waitFor({ timeout: 30000 });
     assert(true, "back later: the session stays, the password opens the logbook (a wrong one is refused)");
+
+    // Kept open on the device: the page closed in the background comes back open, with what was being typed.
+    await page.goto(url);
+    await page.getByRole("button", { name: /Fiat Panda/ }).waitFor({ timeout: 30000 });
+    assert(await page.getByRole("heading", { name: "Apri il tuo libretto" }).count() === 0, "kept open on the device: reopening the page asks no password");
+    await page.getByRole("button", { name: /Fiat Panda/ }).click();
+    await page.getByRole("button", { name: "Nuova voce" }).click();
+    await page.getByLabel("Tipo").selectOption("service");
+    await page.getByLabel("Chilometri", { exact: true }).fill("12345");
+    await page.getByLabel(/Note/).fill("Scritta prima della foto");
+    await page.locator("input[type=file]").setInputFiles({ name: "foto.png", mimeType: "image/png", buffer: png });
+    await page.locator(".photos-field img.thumb").first().waitFor();
+    await page.evaluate(() => new Promise((r) => { window.dispatchEvent(new Event("pagehide")); setTimeout(r, 500); })); // Android closes the page
+    await page.goto(url);
+    await page.getByText("Ripreso da dove eri rimasto.").waitFor({ timeout: 30000 });
+    assert((await page.getByLabel("Chilometri", { exact: true }).inputValue()) === "12345" && (await page.getByLabel(/Note/).inputValue()) === "Scritta prima della foto" && (await page.getByLabel("Tipo").inputValue()) === "service" && await page.locator(".photos-field img.thumb").count() === 1,
+      "the page closed by the phone comes back on the new entry, with what was typed and the photo");
+    await page.getByRole("button", { name: "Indietro" }).click();
+    const kept = await page.evaluate(() => new Promise((r) => { const q = indexedDB.open("cartrace"); q.onsuccess = () => { const g = q.result.transaction("device").objectStore("device").get("key"); g.onsuccess = () => r({ type: g.result && g.result.privateKey && g.result.privateKey.type, extractable: g.result && g.result.privateKey && g.result.privateKey.extractable, keys: Object.keys(g.result || {}).sort().join() }); }; }));
+    assert(kept.type === "private" && kept.extractable === false && kept.keys === "account,privateKey,publicKey,until", "the device keeps the key as one the browser cannot export, with its account and end time: " + JSON.stringify(kept));
+    await page.getByRole("button", { name: "Esci" }).click();
+    await page.getByText("Sei uscito.").waitFor();
+    await page.getByRole("button", { name: "Entra con ChainIntegrate Account" }).click();
+    await page.getByRole("heading", { name: "Apri il tuo libretto" }).waitFor({ timeout: 30000 });
+    assert(true, "signing out closes the logbook on the device: the password is asked again");
 
     // A lost password: the 24 words and a new one.
     await page.goto(url);
     await page.getByRole("button", { name: "Ho perso la password" }).click();
     await page.getByLabel("Le 24 parole").fill(words.join(" ").toUpperCase());
     await page.getByLabel(/Nuova password/).fill("una nuova password lunga");
+    await page.getByLabel(/Tieni aperto il libretto/).uncheck();
     await page.getByRole("button", { name: "Apri e cambia password" }).click();
     await page.getByRole("button", { name: /Fiat Panda/ }).waitFor({ timeout: 60000 });
     const after = JSON.parse(fs.readFileSync(path.join(dataDir, "keys", upAddr.toLowerCase() + ".json"), "utf8"));
     assert(after.versions.length === 2 && after.versions[1].record.publicKey === after.versions[0].record.publicKey, "the recovery code opens the logbook and sets a new password (same key, a new version kept)");
     await page.goto(url);
-    await page.getByLabel("Password").fill("una nuova password lunga");
-    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(page, "una nuova password lunga");
     await page.getByRole("button", { name: /Fiat Panda/ }).waitFor({ timeout: 30000 });
     assert(true, "the new password opens it");
 
@@ -339,6 +371,7 @@ async function main() {
       await pg.getByRole("button", { name: "Entra con ChainIntegrate Account" }).click();
       await pg.getByLabel("Password (almeno 10 caratteri)").fill(password);
       await pg.getByLabel("Ripeti la password").fill(password);
+      await pg.getByLabel(/Tieni aperto il libretto/).uncheck();
       await pg.getByRole("button", { name: "Crea la chiave" }).click();
       await pg.getByRole("heading", { name: "Il tuo codice di recupero" }).waitFor({ timeout: 30000 });
       const ws = await pg.locator("ol.words li").allInnerTexts();
@@ -378,8 +411,7 @@ async function main() {
 
     // The buyer sees the car offered, opens its details and receives it.
     await buyer.goto(url);
-    await buyer.getByLabel("Password").fill("password del compratore");
-    await buyer.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(buyer, "password del compratore");
     await buyer.getByRole("heading", { name: "Auto offerte a te" }).waitFor({ timeout: 30000 });
     await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.getByRole("heading", { name: "Ricevi l'auto" }).waitFor();
@@ -395,8 +427,7 @@ async function main() {
     await buyer.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
     assert(true, "the earlier owner's photo opens for the buyer");
     await page.goto(url);
-    await page.getByLabel("Password").fill("una nuova password lunga");
-    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(page, "una nuova password lunga");
     await page.getByText("Non hai ancora auto nel libretto.").waitFor({ timeout: 30000 });
     assert(true, "the seller's logbook no longer has the car");
 
@@ -428,8 +459,7 @@ async function main() {
     await page.getByText(/Offerta inviata/).waitFor({ timeout: 60000 });
     assert(await page.getByText("Nota privata del venditore").isVisible(), "the seller still reads their own entries (earlier key) while the offer waits");
     await buyer.goto(url);
-    await buyer.getByLabel("Password").fill("password del compratore");
-    await buyer.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(buyer, "password del compratore");
     await buyer.getByRole("button", { name: /Fiat 500/ }).click();
     await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
@@ -441,8 +471,7 @@ async function main() {
     await buyer.screenshot({ path: path.join(SHOTS, "app-received.png"), fullPage: true });
     await buyer.context().close();
     await page.goto(url);
-    await page.getByLabel("Password").fill("una nuova password lunga");
-    await page.getByRole("button", { name: "Apri", exact: true }).click();
+    await openLogbook(page, "una nuova password lunga");
     await page.getByRole("heading", { name: "Le mie auto" }).waitFor({ timeout: 30000 });
 
     // English, and no page scrolling sideways on the phone.

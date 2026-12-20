@@ -6,10 +6,13 @@
 // - Only the ChainIntegrate Account (EIP-6963 "it.chainintegrate.account") is used: CarTrace serves those accounts.
 // - Readings: CarTrace's /api/rpc (ChainIntegrate's node). Operations: the account (eth_sendTransaction), which shows
 //   its own confirmation and has them sent. Files: /api/files (only encrypted), read back from ChainIntegrate's gateway.
-// - The logbook key is opened in this page only, kept in memory, never stored nor sent.
+// - The logbook key is opened in this page only, never sent. It stays in memory, or, if the owner chooses, on this
+//   device for 12 hours (device.js: a key the browser cannot export), with what is being typed, so a page closed by
+//   the phone in the background comes back open where it was.
 
 const { JsonRpcProvider, FetchRequest, Contract, Interface, getAddress, isAddress, toUtf8String, toUtf8Bytes, keccak256, id } = require("ethers");
 const C = require("../lib/crypto");
+const device = require("./device");
 const { carStats, vinCheck } = require("./stats");
 const WORDS = require("./strings");
 const CONFIG = require("./config.json");
@@ -49,7 +52,8 @@ const st = {
   account: null,
   me: null, // /api/me
   keyRecord: null,
-  privateKey: null, // CryptoKey, in memory only
+  privateKey: null, // CryptoKey: in memory, and on this device when the owner chose to keep it (device.js)
+  keptUntil: null, // until when this device keeps the key (ms), or null
   view: "start", // start | keyNew | keyWords | unlock | recover | cars | add | car | entry
   words: null, // the recovery code, shown once
   check: null, // the words asked back
@@ -107,6 +111,7 @@ function errorText(e) {
   if (/car_limit/.test(m)) return tx.carLimit((e.body && e.body.carLimit) || 10);
   if (/VehicleAlreadyVerified/.test(m)) return tx.alreadyCertified;
   if (/admin_only/.test(m)) return tx.needAdmin;
+  if (/cartrace_not_enabled/.test(m)) return tx.notEnabled;
   if (/account_service_unavailable|upstream|storage_unavailable/.test(m)) return tx.tryLater;
   return tx.failed(m.slice(0, 160));
 }
@@ -149,6 +154,10 @@ async function afterSignIn() {
   if (!st.provider) st.provider = await findAccount(600); // a session from earlier: the account is needed to sign only
   try {
     st.keyRecord = (await api("/api/keys")).record;
+    if (!st.privateKey) {
+      const kept = await device.recall(st.account, st.keyRecord.publicKey);
+      if (kept) { st.privateKey = kept.privateKey; st.keptUntil = kept.until; }
+    }
     st.view = st.privateKey ? "cars" : "unlock";
   } catch (e) {
     if (e.status !== 404) throw e;
@@ -156,13 +165,55 @@ async function afterSignIn() {
     st.view = "keyNew";
   }
   st.busy = null;
-  if (st.view === "cars") return loadCars();
+  if (st.view === "cars") { await loadCars(); return resumeWork(); }
+  render();
+}
+
+/** Keeps the opened key on this device when the owner ticked the box (form.keep). */
+async function keepKey(form) {
+  st.keptUntil = null;
+  if (form.keep && form.keep.checked) st.keptUntil = await device.remember(st.account, st.keyRecord.publicKey, st.privateKey);
+  else await device.forget();
+}
+
+// The views whose typing is kept on the device (a review goes back to its form: nothing is sealed on resuming).
+const RESUMABLE = { add: "add", entry: "entry", editCar: "editCar", sell: "sell", review: null };
+
+/** On leaving the page (the phone's background, the camera): what is being typed, while the key is kept. */
+function saveWork() {
+  if (!st.privateKey || !st.keptUntil || !st.account) return;
+  const view = st.view === "review" ? (st.review && st.review.back) : st.view;
+  if (!view || !Object.prototype.hasOwnProperty.call(RESUMABLE, view) || view === "review") { device.keepWork(st.account, st.keptUntil, null); return; }
+  keepDraft();
+  device.keepWork(st.account, st.keptUntil, {
+    view,
+    tokenId: st.car && view !== "add" ? String(st.car.tokenId) : null,
+    drafts: { [view]: st.drafts[view] || null },
+    photos: view === "entry" ? (st.photos || []).map((p) => ({ bytes: p.bytes, w: p.w, h: p.h })) : [],
+  });
+}
+
+/** After the page came back: the form that was on screen, with what was typed. */
+async function resumeWork() {
+  const w = await device.takeWork(st.account);
+  if (!w || !w.view) return;
+  if (w.tokenId) {
+    if (!st.cars.some((c) => String(c.tokenId) === w.tokenId)) return; // no longer this account's
+    await openCar(w.tokenId);
+    if (!st.car || String(st.car.tokenId) !== w.tokenId || (w.view === "entry" && !st.car.key)) return;
+  }
+  if (w.drafts && w.drafts[w.view]) st.drafts[w.view] = w.drafts[w.view];
+  if (w.view === "entry") st.photos = (w.photos || []).map((p) => ({ ...p, url: URL.createObjectURL(new Blob([p.bytes], { type: "image/jpeg" })) }));
+  if (w.view === "sell") { st.sellResults = []; st.sellChosen = null; }
+  st.view = w.view;
+  st.msg = { text: t().resumed, cls: "ok" };
   render();
 }
 
 async function signOut() {
   try { await api("/api/session/end", {}); } catch { /* already out */ }
-  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
+  await device.forget();
+  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, drafts: {}, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
   render();
 }
 
@@ -177,7 +228,7 @@ async function createKey(form) {
   busy(tx.creating);
   try {
     const k = await C.createLogbookKey(a, { lang: st.lang === "en" ? "en" : "it" });
-    st.pending = k;
+    st.pending = { ...k, keep: Boolean(form.keep && form.keep.checked) };
     st.words = k.words.split(" ");
     const pick = new Set();
     while (pick.size < 3) pick.add(1 + Math.floor((crypto.getRandomValues(new Uint8Array(1))[0] / 256) * 24));
@@ -197,6 +248,7 @@ async function confirmWords(form) {
     await api("/api/keys", { record: st.pending.record });
     st.keyRecord = st.pending.record;
     st.privateKey = st.pending.privateKey;
+    await keepKey({ keep: { checked: st.pending.keep } });
     st.view = "cars"; // the words leave the screen before they leave the memory
     st.pending = null; st.words = null; st.check = null;
     doneWith("keyNew"); doneWith("keyWords");
@@ -222,6 +274,7 @@ async function unlock(form) {
     if (!opened) return say(e.message === "wrong_password" ? t().wrongPassword : errorText(e));
     st.privateKey = opened;
   }
+  await keepKey(form);
   doneWith("unlock");
   await loadCars();
 }
@@ -237,6 +290,7 @@ async function recover(form) {
     const record = await C.changePassword(st.keyRecord, form.words.value, pw);
     await api("/api/keys", { record });
     st.keyRecord = record;
+    await keepKey(form);
     doneWith("recover"); doneWith("unlock");
     await loadCars();
   } catch (e) { say(e.message === "wrong_recovery" ? tx.wrongWords : errorText(e)); }
@@ -696,6 +750,8 @@ async function confirmEntry() {
 
 // Each submission starts by taking the previous message away.
 const form = (onsubmit, ...children) => h("form", { onsubmit: (e) => { e.preventDefault(); st.msg = null; onsubmit(e.target); }, autocomplete: "off" }, ...children);
+/** "Keep the logbook open on this device for 12 hours", ticked unless the owner said no before. */
+const keepBox = () => h("label", { class: "radio" }, h("input", { type: "checkbox", name: "keep", checked: true }), h("span", {}, h("b", {}, t().keepOpen(device.KEEP_HOURS)), h("small", {}, t().keepOpenHint)));
 const submit = (label) => h("button", { type: "submit", class: "primary", disabled: st.busy ? true : null }, label);
 
 function viewStart() {
@@ -712,6 +768,7 @@ function viewKeyNew() {
     form(createKey,
       field(tx.password, { type: "password", name: "password", autocomplete: "new-password", required: true }),
       field(tx.password2, { type: "password", name: "password2", autocomplete: "new-password", required: true }),
+      keepBox(),
       submit(tx.create)));
 }
 
@@ -725,7 +782,7 @@ function viewKeyWords() {
 function viewUnlock() {
   const tx = t();
   return h("section", { class: "panel" }, h("h2", {}, tx.unlockTitle), h("p", { class: "dim" }, tx.unlockLead),
-    form(unlock, field(tx.password.replace(/ \(.*\)$/, ""), { type: "password", name: "password", autocomplete: "current-password", required: true }), submit(tx.unlock)),
+    form(unlock, field(tx.password.replace(/ \(.*\)$/, ""), { type: "password", name: "password", autocomplete: "current-password", required: true }), keepBox(), submit(tx.unlock)),
     btn(tx.lostPassword, () => { st.msg = null; st.view = "recover"; render(); }, "link"));
 }
 
@@ -735,6 +792,7 @@ function viewRecover() {
     form(recover,
       h("label", {}, tx.recoveryWords, h("textarea", { name: "words", rows: "4", autocapitalize: "none", spellcheck: "false", required: true })),
       field(tx.newPassword, { type: "password", name: "password", autocomplete: "new-password", required: true }),
+      keepBox(),
       submit(tx.restore)),
     btn(tx.back, () => { st.msg = null; st.view = "unlock"; render(); }, "link"));
 }
@@ -1138,8 +1196,17 @@ function render() {
   if (st.view === "car" && st.car && st.car.key) loadPhotos();
 }
 
+// The phone may close a page left in the background (the ChainIntegrate Account app, the camera opened to take a
+// photo): what is being typed is kept on leaving, when the owner keeps the logbook open on this device.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveWork(); });
+window.addEventListener("pagehide", saveWork);
+
 window.addEventListener("DOMContentLoaded", async () => {
   render();
   // A session from earlier (the cookie): straight to the logbook key.
-  try { await afterSignIn(); } catch { st.view = "start"; st.busy = null; render(); }
+  try { await afterSignIn(); } catch (e) {
+    st.view = "start"; st.busy = null;
+    if (e.body && e.body.error === "cartrace_not_enabled") { await device.forget(); st.msg = { text: t().notEnabled, cls: "err" }; }
+    render();
+  }
 });
