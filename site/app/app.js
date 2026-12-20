@@ -1193,6 +1193,7 @@ function render() {
       h("p", { class: "foot-by" }, h("span", { class: "logo small" }, "Car", h("b", {}, "Trace")), " · ", tx.serviceBy, " ", h("a", { href: "https://www.chainintegrate.it/", rel: "noopener" }, "Chain Integrate")),
       h("p", { class: "foot-links" },
         h("a", { href: st.lang === "en" ? "/en/" : "/" }, tx.site),
+        h("a", { href: st.lang === "en" ? "/en/guida.html" : "/guida.html" }, tx.guide),
         h("a", { href: "https://account.chainintegrate.it/", rel: "noopener" }, "ChainIntegrate Account"),
         h("a", { href: st.lang === "en" ? "/en/privacy.html" : "/privacy.html" }, tx.privacy),
         h("a", { href: st.lang === "en" ? "/en/termini.html" : "/termini.html" }, tx.terms),

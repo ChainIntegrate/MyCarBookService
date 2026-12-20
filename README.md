@@ -33,8 +33,8 @@ Status: **online**, **next** (the order of the work), **later**.
 
 | Page | For | What it does | Status |
 |---|---|---|---|
-| `/` · `/en/` Home | everyone | What CarTrace is; how it works (dealer, workshop, sealed mileage, sale); the ChainIntegrate Account in three steps; private owners; businesses; privacy; the Android app in design; security; invitation and activation by e-mail | online |
-| `/guida.html` Guide | owners, businesses | Step by step with pictures: create the account, add a car, record, sell, share; for businesses: activation, first sign-in, staff phones, records, certified cars | later |
+| `/` · `/en/` Home | everyone | What CarTrace is; how it works (dealer, workshop, sealed mileage, sale); the ChainIntegrate Account in three steps; private owners; businesses; privacy; CarTrace on the phone (the ChainIntegrate Account app for Android); security; invitation and activation by e-mail; links to the owners' space and the guide | online |
+| `/guida.html` Guide | owners (businesses later) | Step by step for private owners (`site/guide.js`): the account and its devices, the logbook's key and recovery code, adding a car, entries with photos, correcting the details, statistics, selling and receiving, the phone, lost password or phone. Later: pictures, sharing the story, and the businesses' part (activation, staff phones, records, certified cars) | online (owners) |
 | `/privacy.html` Privacy notice | everyone | The service's notice in plain words: what is sealed, what is encrypted, what is never published; roles (owner, businesses, ChainIntegrate); rights and the limits of erasure (`docs/DESIGN.md` §9, §5.5) | done: `site/legal.js` (17 Dec 2026) |
 | `/termini.html` Terms of service | everyone | Free logbook for personal use, up to 10 cars, by invitation; business registers and their yearly renewal; files kept as long as the service exists; suspension | done: `site/legal.js` (17 Dec 2026) |
 

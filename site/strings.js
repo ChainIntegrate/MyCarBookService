@@ -2,6 +2,7 @@
 // The site never names the technology underneath: scripts/build-site.js refuses a page with one of its
 // forbidden words. Values may hold simple HTML (<strong>, <em>, <br>, links).
 const legal = require("./legal");
+const guide = require("./guide");
 
 const words = {
   it: {
@@ -19,6 +20,7 @@ const words = {
     navOwners: "Privati",
     navBusiness: "Aziende",
     navApp: "App",
+    navGuide: "Guida",
     navCta: "Richiedi un invito",
     navLogin: "Entra",
 
@@ -75,7 +77,7 @@ const words = {
     useTitle: "Poi lo usi così",
     use1: "Entri in CarTrace con un clic: il sito trova il tuo account.",
     use2: "Ogni operazione importante te la chiede in una finestra sua, in parole semplici. Confermi tu.",
-    use3: "Puoi aggiungere altri computer e togliere quello che hai perso.",
+    use3: "Puoi aggiungere altri computer e il telefono, con l'app ChainIntegrate Account per Android, e togliere quello che hai perso.",
     startCta: "Crea il tuo account",
     startCta2: "Non hai un invito? Scrivici",
 
@@ -84,11 +86,13 @@ const words = {
     own1t: "Gratis, fino a 10 auto",
     own1d: "Account e libretto gratuiti: registra le tue auto e quelle di famiglia, senza costi.",
     own2t: "Il tuo diario",
-    own2d: "Rifornimenti, lavori fatti da te, scadenze, chilometri: tutto in un posto solo.",
+    own2d: "Rifornimenti, manutenzioni, revisioni e chilometri, con la foto dello scontrino. E le statistiche: spesa, consumi, costo al chilometro, prossima revisione.",
     own3t: "Vale di più quando vendi",
     own3d: "Chi compra vede una storia completa e verificabile, non un libretto di carta pieno di timbri.",
     own4t: "La storia resta tua",
     own4d: "I dettagli li vede chi scegli tu. Il resto del mondo vede solo che la storia esiste e non è stata toccata.",
+    ownCta1: "Apri il tuo libretto",
+    ownCta2: "Leggi la guida",
 
     bizEyebrow: "Per le aziende",
     bizTitle: "Il tuo lavoro, <span class=\"grad\">firmato e riconosciuto.</span>",
@@ -114,31 +118,32 @@ const words = {
     priv3t: "Mai pubblicato",
     priv3d: "Il numero di telaio, la targa, il tuo nome. L'auto è riconosciuta da un codice anonimo.",
 
-    appEyebrow: "In arrivo",
-    appTitle: "CarTrace in tasca. <span class=\"grad\">L'app per Android.</span>",
+    appEyebrow: "Sul telefono",
+    appTitle: "CarTrace in tasca. <span class=\"grad\">Nell'app per Android.</span>",
     appLead:
-      "Stiamo progettando l'app per telefono: tutto quello che fai dal computer, più qualcosa che sul computer non si può fare.",
-    app1t: "Crea la tua auto dal telefono",
-    app1d: "Una foto al libretto di circolazione e l'auto è nel tuo account.",
+      "Sul telefono CarTrace si apre dall'app ChainIntegrate Account per Android: il tuo libretto sempre con te, e ogni conferma a portata di impronta.",
+    app1t: "Il libretto sempre con te",
+    app1d: "Un'icona nell'app apre CarTrace: le tue auto, la loro storia, le statistiche.",
     app2t: "Registra mentre succede",
-    app2d: "Il pieno, la foto del contachilometri, lo scontrino dell'officina: in un attimo, dove sei.",
-    app3t: "Chiedi la convalida",
-    app3d: "Porti l'auto dal concessionario o da un centro revisione: verificano e convalidano i tuoi dati. Da dichiarati, diventano certificati.",
-    appBadge: "In progettazione",
+    app2d: "Il pieno, la foto dello scontrino o del contachilometri: in un attimo, dove sei.",
+    app3t: "Confermi con l'impronta",
+    app3d: "Ogni operazione la confermi nella finestra dell'app, con impronta, volto o PIN. Se il telefono chiude la pagina, ritrovi quello che stavi scrivendo.",
+    appSoon: "In arrivo: la convalida dei tuoi dati da un concessionario o da un centro revisione, che da dichiarati diventano certificati.",
+    appBadge: "Android",
     phTitle: "Le mie auto",
     phCar: "Berlina · 2021",
     phEntry1: "Rifornimento",
-    phEntry2: "Cambio olio",
-    phAsk: "Chiedi la convalida",
-    phPending: "In attesa · Centro revisione",
-    phDone: "Convalidato",
+    phEntry2: "Manutenzione",
+    phAsk: "+ Nuova voce",
+    phPending: "Foto · scontrino",
+    phDone: "Chilometri sigillati",
 
     trustEyebrow: "Sicurezza",
     trustTitle: "Costruito per durare. <span class=\"grad\">E per non essere toccato.</span>",
     trust1n: "0",
     trust1t: "modifiche possibili",
     trust1d: "Una volta scritto, un intervento non si cambia e non si cancella. Una correzione si aggiunge, e resta visibile.",
-    trust2n: "41",
+    trust2n: "190+",
     trust2t: "controlli automatici",
     trust2d: "Ogni regola del sistema ha un controllo che prova ad aggirarla e verifica che venga fermato.",
     trust3n: "100%",
@@ -171,6 +176,7 @@ const words = {
     navOwners: "Owners",
     navBusiness: "Businesses",
     navApp: "App",
+    navGuide: "Guide",
     navCta: "Request an invite",
     navLogin: "Sign in",
 
@@ -227,7 +233,7 @@ const words = {
     useTitle: "Then you use it like this",
     use1: "You enter CarTrace in one click: the site finds your account.",
     use2: "Every important step is asked in its own window, in plain words. You confirm.",
-    use3: "You can add other computers and remove the one you lost.",
+    use3: "You can add other computers and your phone, with the ChainIntegrate Account app for Android, and remove the one you lost.",
     startCta: "Create your account",
     startCta2: "No invitation yet? Write to us",
 
@@ -236,11 +242,13 @@ const words = {
     own1t: "Free, up to 10 cars",
     own1d: "Free account and logbook: your cars and your family's, at no cost.",
     own2t: "Your diary",
-    own2d: "Fuel, your own jobs, deadlines, mileage: all in one place.",
+    own2d: "Fuel, maintenance, inspections and mileage, with a photo of the receipt. And the figures: spending, consumption, cost per km, next inspection.",
     own3t: "Worth more when you sell",
     own3d: "Buyers see a complete story they can check, not a paper booklet full of stamps.",
     own4t: "The story stays yours",
     own4d: "The details are seen by whom you choose. The rest of the world only sees that the story exists and has not been touched.",
+    ownCta1: "Open your logbook",
+    ownCta2: "Read the guide",
 
     bizEyebrow: "For businesses",
     bizTitle: "Your work, <span class=\"grad\">signed and recognised.</span>",
@@ -266,31 +274,32 @@ const words = {
     priv3t: "Never published",
     priv3d: "The VIN, the plate, your name. The car is known by an anonymous code.",
 
-    appEyebrow: "Coming soon",
-    appTitle: "CarTrace in your pocket. <span class=\"grad\">The Android app.</span>",
+    appEyebrow: "On the phone",
+    appTitle: "CarTrace in your pocket. <span class=\"grad\">In the Android app.</span>",
     appLead:
-      "We are designing the phone app: everything you do from the computer, and something a computer cannot do.",
-    app1t: "Create your car from the phone",
-    app1d: "A photo of the registration document and the car is in your account.",
+      "On the phone CarTrace opens from the ChainIntegrate Account app for Android: your logbook always with you, and every confirmation a fingerprint away.",
+    app1t: "Your logbook always with you",
+    app1d: "An icon in the app opens CarTrace: your cars, their story, the figures.",
     app2t: "Record as it happens",
-    app2d: "The fuel, a photo of the odometer, the workshop's receipt: in a moment, wherever you are.",
-    app3t: "Ask for validation",
-    app3d: "Take the car to a dealer or an inspection centre: they check and validate your data. From declared, it becomes certified.",
-    appBadge: "In design",
+    app2d: "The fuel, a photo of the receipt or the odometer: in a moment, wherever you are.",
+    app3t: "Confirm with your fingerprint",
+    app3d: "You confirm each operation in the app's window, with fingerprint, face or PIN. If the phone closes the page, you find what you were typing.",
+    appSoon: "Coming soon: a dealer or an inspection centre validates your data, which turns from declared to certified.",
+    appBadge: "Android",
     phTitle: "My cars",
     phCar: "Saloon · 2021",
     phEntry1: "Fuel",
-    phEntry2: "Oil change",
-    phAsk: "Ask for validation",
-    phPending: "Pending · Inspection centre",
-    phDone: "Validated",
+    phEntry2: "Maintenance",
+    phAsk: "+ New entry",
+    phPending: "Photo · receipt",
+    phDone: "Mileage sealed",
 
     trustEyebrow: "Security",
     trustTitle: "Built to last. <span class=\"grad\">And not to be touched.</span>",
     trust1n: "0",
     trust1t: "possible changes",
     trust1d: "Once written, an entry cannot be changed or deleted. A correction is added, and stays visible.",
-    trust2n: "41",
+    trust2n: "190+",
     trust2t: "automatic checks",
     trust2d: "Every rule of the system has a check that tries to get round it and makes sure it is stopped.",
     trust3n: "100%",
@@ -309,6 +318,6 @@ const words = {
   },
 };
 
-// The privacy notice and terms of service (site/legal.js) share the same keys space.
-for (const lang of Object.keys(words)) Object.assign(words[lang], legal[lang]);
+// The privacy notice and terms of service (site/legal.js) and the guide (site/guide.js) share the same keys space.
+for (const lang of Object.keys(words)) Object.assign(words[lang], legal[lang], guide[lang]);
 module.exports = words;
