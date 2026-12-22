@@ -361,9 +361,11 @@ async function readCar(tokenId, full) {
   car.pending = ZERO_ADDRESS;
   try { car.pending = getAddress(await v.pendingTransferOf(tokenId)); } catch { /* none */ }
   car.keyring = {}; // the car's keys this owner holds, by their name (car:1, car:2…)
+  car.kids = new Set(); // every key name the car's files use, readable or not (a new key takes the next one)
   try {
     const bytes = await fetchFile(ref, latestRecord ? latestRecord.args.contentHash : null);
     const file = C.parseFile(bytes);
+    car.kids.add(file.kid);
     car.key = await C.unwrapMine(file.keys, st.privateKey, st.keyRecord.publicKey);
     if (!car.key) throw new Error("no key");
     car.kid = file.kid;
@@ -381,6 +383,7 @@ async function readCar(tokenId, full) {
       try {
         const bytes = await fetchFile(r, l.args.contentHash);
         const f = C.parseFile(bytes);
+        car.kids.add(f.kid);
         let k = car.keyring[f.kid];
         if (!k) { k = await C.unwrapMine(f.keys, st.privateKey, st.keyRecord.publicKey); if (k) car.keyring[f.kid] = k; }
         if (k && l.name === "VehicleRecordUpdated") {
@@ -403,6 +406,7 @@ async function readCar(tokenId, full) {
       e.previous = e.holder !== st.account; // written by an earlier owner
       try {
         const bytes = await fetchFile(toUtf8String(l.args.entryRef), l.args.contentHash);
+        car.kids.add(C.parseFile(bytes).kid);
         const k = car.keyring[C.parseFile(bytes).kid];
         if (k) {
           e.kid = C.parseFile(bytes).kid;
@@ -633,8 +637,7 @@ async function confirmSell() {
     let key = c.key, kid = c.kid;
     if (!withEntries) {
       key = C.newCarKey();
-      const n = Math.max(0, ...Object.keys(c.keyring).map((k) => Number((/^car:(\d+)$/.exec(k) || [])[1] || 0))) + 1;
-      kid = `car:${n}`;
+      kid = nextKid(c);
     }
     const keys = [await C.wrapFor(st.keyRecord.publicKey, key), await C.wrapFor(publicKey, key)];
     // The latest reading goes with the offer: the buyer starts from it even without the entries.
@@ -652,6 +655,12 @@ async function confirmSell() {
     if (!st.msg) st.msg = { text: tx.offerSent, cls: "ok" };
     render();
   } catch (e) { say(errorText(e)); }
+}
+
+/** The name of a car's next key: after every name its files use (car:1, car:2…), readable or not. */
+function nextKid(car) {
+  const names = [...(car.kids || []), ...Object.keys(car.keyring || {})];
+  return `car:${Math.max(0, ...names.map((k) => Number((/^car:(\d+)$/.exec(k) || [])[1] || 0))) + 1}`;
 }
 
 /** The car's latest known mileage: its highest sealed reading, or the km of how it came to its owner. */
@@ -708,7 +717,10 @@ async function receiveCar(form) {
     await send(IV.encodeFunctionData("acceptTransfer", [c.tokenId]));
     busy(tx.encrypting);
     const { offeredTo, offeredAt, offeredKm, ...kept } = d; // eslint-disable-line no-unused-vars
-    const file = await C.encryptFile(c.key, c.kid, { ...kept, since: { how: "used", date, km }, received: new Date().toISOString() }, [await C.wrapFor(st.keyRecord.publicKey, c.key)]);
+    // A new key, for the new owner alone: whoever offered the car keeps the keys of what was written before (they
+    // had them), never the one of what comes next. The earlier keys stay readable through the earlier versions.
+    const key = C.newCarKey();
+    const file = await C.encryptFile(key, nextKid(c), { ...kept, since: { how: "used", date, km }, received: new Date().toISOString() }, [await C.wrapFor(st.keyRecord.publicKey, key)]);
     const rec = await store(file);
     await send(IV.encodeFunctionData("updateRecord", [c.tokenId, rec.hash, toUtf8Bytes(rec.ref)]));
     st.receiving = null;
