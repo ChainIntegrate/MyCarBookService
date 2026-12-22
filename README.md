@@ -64,6 +64,8 @@ code, §5.6) is made at the first visit and opened on each device with the passw
 
 ### D. The business area (`/azienda/`, the business's ChainIntegrate Account)
 
+Levels, records made of blocks and the proof of a level (TankTrace's requests): [docs/BUSINESS-AREA.md](docs/BUSINESS-AREA.md), a proposal of 22 December 2026.
+
 The register is created by ChainIntegrate after the activation request; the business owner signs in
 with an administrator computer of its account and makes the data key at the first sign-in.
 
