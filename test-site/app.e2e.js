@@ -463,6 +463,25 @@ async function main() {
     assert(prevTags >= 5 && await buyer.getByText("Pieno prima del viaggio").isVisible(), "the buyer reads the story, the earlier owner's entries marked as such: " + prevTags);
     await buyer.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
     assert(true, "the earlier owner's photo opens for the buyer");
+    // The buyer's next entry: under a new key, which the seller never had.
+    await buyer.getByRole("button", { name: "Nuova voce" }).click();
+    await buyer.getByLabel("Tipo").selectOption("note");
+    await buyer.getByLabel("Chilometri", { exact: true }).fill("12200");
+    await buyer.getByLabel(/Note/).fill("Voce del nuovo proprietario");
+    await buyer.getByRole("button", { name: "Salva la voce" }).click();
+    await buyer.getByRole("button", { name: "Conferma e sigilla" }).click();
+    await buyer.getByText("Voce del nuovo proprietario").waitFor({ timeout: 60000 });
+    {
+      const sellerRec = JSON.parse(fs.readFileSync(path.join(dataDir, "keys", upAddr.toLowerCase() + ".json"), "utf8")).versions.at(-1).record;
+      const sellerKey = await C.unlockWithPassword(sellerRec, "una nuova password lunga");
+      const parsed = [...files.values()].map((b) => { try { return { b, f: C.parseFile(b) }; } catch { return null; } }).filter(Boolean);
+      const sellerKeys = {};
+      for (const { f } of parsed) if (Array.isArray(f.keys)) { const k = await C.unwrapMine(f.keys, sellerKey, sellerRec.publicKey); if (k) sellerKeys[f.kid] = k; }
+      let readable = "";
+      for (const { b, f } of parsed) if (sellerKeys[f.kid]) { try { readable += JSON.stringify(await C.decryptFile(sellerKeys[f.kid], b)); } catch { /* not that key */ } }
+      assert(readable.includes("Pieno prima del viaggio") && !readable.includes("Voce del nuovo proprietario") && !readable.includes("12150"),
+        "after the handover the seller still opens what they wrote, never what the buyer writes next (nor the buyer's details): keys " + Object.keys(sellerKeys).join(","));
+    }
     const buyerDetails = (await buyer.locator(".details").first().innerText()).replace(/\s+/g, " ");
     const buyerTiles = (await buyer.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
     assert(/Usata, dal .* con 12\.150 km/.test(buyerDetails) && !/da quando è tua/.test(buyerTiles) && /12\.150 km/.test(await buyer.locator(".entries").innerText()),
