@@ -298,9 +298,17 @@ file's bytes, `kmCommitment` = `keccak256(abi.encodePacked(uint256 km, bytes32 s
 encrypted entry (§4.7).
 
 **Handover**: before `offerTransfer` the seller writes a new version of the car's details (`updateRecord`) whose
-`keys` add the buyer (its public key from `/api/keys`); with "without my entries", a new epoch whose key only the
-buyer and the details hold. After `acceptTransfer` the buyer reads the latest details, opens the key, and writes the
-details again with its own key alone.
+`keys` add the buyer (its public key from `/api/keys`), always under a new epoch (28 December 2026). With the entries,
+the encrypted details also carry `ring: { "car:N": <key> }`, every key the seller holds, because the story spans one
+epoch per owner and per account; without them, no `ring`: the buyer opens the details alone. After `acceptTransfer` the buyer reads the latest details, opens the key, and writes the
+details again with its own key alone, without the offer's fields (`offeredTo`, `offeredAt`, `offeredKm`, `ring`).
+
+**Move to another account of the same owner** (28 December 2026): the same two steps, always with the entries. The
+offered details also say `offerKind: "move"` and `movedFrom: [<the owner's earlier accounts>]`; the receiving page asks
+to confirm that both accounts are theirs, and writes `moved` (when) and `movedFrom` instead of a new `since` and
+`received`: the owner's distances and costs go on, and their entries from those accounts are not an earlier owner's.
+It is the owner's own declaration, shown as such in the story ("Change of account"); on the registry it is a transfer
+like any other. A later sale drops `moved` and `movedFrom`.
 
 Open: the public key is answered by CarTrace's server; a signature of the account binding it (a sign-in-like
 statement in the extension's catalog) would let a page check it without trusting the server.
