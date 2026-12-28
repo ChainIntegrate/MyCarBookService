@@ -39,7 +39,7 @@ deployed contracts.
 | 3.8, the pilot | privacy roles, customers' data and terms | a consultant |
 | 4 | the pilot | the owner |
 | 5 | what happens to a customer's own entries when the dealer certifies the car (5.4) | the owner, on a proposal |
-| 6 | the authority's answers on deadlines (replaced tank, ten years, imported cars); real serial plates; where the code service runs; an accredited installer | the owner, with TankTrace |
+| 6 | the authority's answers on deadlines (replaced tank, ten years, imported cars); the privacy basis for reminders; real serial plates; where the code service runs; an accredited installer | the owner, with TankTrace |
 | 7 | stage 3 | — |
 
 ## Stage 1 · A car used by more than one person
@@ -73,7 +73,7 @@ Records cannot be rewritten: these must exist before the first business writes o
 - [ ] **2.1 Corrections, the same for everybody**: the original stays visible, the correction carries its reason
   - [ ] owner's entries: "Correct", reason required (typing, date, mileage, amount, wrong car, other) and a note
   - [ ] the car's details: old and new value, with the reason, in the story
-  - [ ] statistics and mileage use the corrected value only
+  - [ ] statistics, mileage and deadlines use the corrected value only
 - [ ] **2.2 The car's details**
   - [ ] fuel (petrol, diesel, LPG, methane, hybrid, electric)
   - [ ] first registration and delivery as two dates; new, nearly new (registered by the dealer) or used
@@ -89,6 +89,7 @@ Records cannot be rewritten: these must exist before the first business writes o
   - [ ] one visit, several jobs; the mileage once
   - [ ] a key for each job inside the same file, so one job can be left out of a shared story and the rest still checks
   - [ ] the reason of a correction; TankTrace's block with its "confirmed" event, prepared by TankTrace before this stage
+  - [ ] before the format is fixed, tried on real workshop declarations, which never enter a repository (TankTrace)
 - [ ] **3.2 ChainIntegrate's side: `/operator.html`**
   - [ ] activation: from the request to the register, with the link for the business
   - [ ] levels of each register: open, suspend, end; the check made; the history
@@ -138,18 +139,27 @@ GasTrace's system (`gas-cylinder-registry`: `app/`, `android/`, `docs/app.md`).
 - [ ] **5.3 At delivery**: registration date asked, with a reminder; earlier records handed over
 - [ ] **5.4 The customer had already added the car**: what happens to their entries
 - [ ] **5.5 `/arbitro.html`**: disputes between certified cars
+- [ ] **5.6 A gas car with no tank recorded** says "tank not recorded yet"
 
 ## Stage 6 · Gas systems, with TankTrace
 
 - [ ] **6.1 From TankTrace**: the tank's code service and the rules file (the block's format comes with 3.1)
+  - [ ] `/api/` asks the service for a tank's code and keeps no copy; whether a suspended business gets one: to decide
+  - [ ] the rules file copied at build; the rule and its version written in the record; a notice if a newer rule gives
+    another date
 - [ ] **6.2 Levels** "Tank data" and "Gas systems" (accreditation checked)
-- [ ] **6.3 The deadline** in the car's story: attested, confirmed, waiting for the date
+- [ ] **6.3 Recording a tank**
+  - [ ] fitted, replaced, removed, taken off and fitted again, confirmed; several tanks on one car
+  - [ ] a missing date added later; an unreadable serial, never matched by itself, with a notice if its deadline is nearer
+  - [ ] a system fitted later: the owner is asked to update the car's fuel
+- [ ] **6.4 The installer's page**: tanks by deadline, a message ready for the customer, "I no longer follow it"
+- [ ] **6.5 The deadline** in the car's story: attested, confirmed, waiting for the date
+  - [ ] a new gas car counts from the first registration, a system fitted later from its inspection
   - [ ] two different dates: the nearer one counts, with a notice, until a "Gas systems" business confirms
   - [ ] a correction that moves the deadline later: both dates shown until confirmed
-  - [ ] an unreadable serial is never matched by itself; a notice if its deadline is nearer
-  - [ ] a new gas car counts from the first registration, a system fitted later from its inspection
-- [ ] **6.4 A gas car with no tank recorded** says so
-- [ ] **6.5 Methane** only when its rules are verified
+  - [ ] a reminder to update the registration document within 30 days of a replacement
+- [ ] **6.6 Trial** with one accredited installer, after the authority's answers and the privacy basis for reminders
+- [ ] **6.7 Methane** only when its rules are verified
 
 ## Stage 7 · The shared story
 
