@@ -146,9 +146,17 @@ async function main() {
     assert(true, "the ChainIntegrate Account signs in; a first visit asks for the logbook's key");
 
     await page.getByLabel("Password (almeno 10 caratteri)").fill("corta");
+    const first = page.getByLabel("Password (almeno 10 caratteri)");
+    await page.getByRole("button", { name: "Mostra la password" }).first().click();
+    assert(await first.getAttribute("type") === "text" && await first.inputValue() === "corta" && await page.getByLabel("Ripeti la password").getAttribute("type") === "password", "the eye shows the password typed, and only that one");
+    await page.screenshot({ path: path.join(SHOTS, "app-password-shown.png"), fullPage: true });
+    await page.getByRole("button", { name: "Nascondi la password" }).click();
+    assert(await first.getAttribute("type") === "password", "the eye hides it again");
+    await page.getByRole("button", { name: "Mostra la password" }).first().click();
     await page.getByLabel("Ripeti la password").fill("corta");
     await page.getByRole("button", { name: "Crea la chiave" }).click();
     await page.getByText("La password deve avere almeno 10 caratteri.").waitFor();
+    assert(await first.getAttribute("type") === "password", "a password left readable is hidden once the form is sent");
     await page.getByLabel("Password (almeno 10 caratteri)").fill(PASSWORD);
     await page.getByLabel("Ripeti la password").fill(PASSWORD);
     assert(await page.getByLabel(/Tieni aperto il libretto su questo dispositivo per 12 ore/).isChecked(), "keeping the logbook open on the device is offered, ticked");

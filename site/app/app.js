@@ -91,6 +91,29 @@ function h(tag, attrs, ...children) {
 const dd = (v) => h("dd", { class: /^[A-Z0-9-]{5,17}$/.test(String(v)) ? "code" : null }, String(v));
 const btn = (label, onclick, cls = "") => h("button", { type: "button", class: cls, onclick, disabled: st.busy ? true : null }, label);
 const field = (label, attrs, hint) => h("label", {}, label, h("input", attrs), hint ? h("span", { class: "hint" }, hint) : null);
+/** The eye on a password's button: open, or crossed out while the password is readable. */
+function eye(crossed) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0" + (crossed ? "M4 4l16 16" : ""));
+  svg.append(path);
+  return svg;
+}
+/** A password with its "show" button. Every redraw (so every submission too) hides it again. */
+function passwordField(label, name, autocomplete) {
+  const id = `pw-${name}`;
+  const input = h("input", { id, type: "password", name, autocomplete, autocapitalize: "none", spellcheck: "false", required: true });
+  const toggle = h("button", { type: "button", class: "pw-show", onclick: () => { input.type = input.type === "password" ? "text" : "password"; draw(); } });
+  const draw = () => {
+    const shown = input.type === "text";
+    toggle.replaceChildren(eye(shown));
+    toggle.title = shown ? t().hidePassword : t().showPassword;
+    toggle.setAttribute("aria-label", toggle.title);
+  };
+  draw();
+  return h("div", { class: "pw" }, h("label", { for: id }, label), h("div", { class: "pw-box" }, input, toggle)); // the button stays out of the label
+}
 const say = (text, cls = "err") => { st.msg = { text, cls }; st.busy = null; render(); };
 const busy = (text) => { st.busy = text; render(); };
 const fmtMonth = (d) => new Date(d).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "short", year: "numeric" });
@@ -861,8 +884,8 @@ function viewKeyNew() {
   const tx = t();
   return h("section", { class: "panel" }, h("h2", {}, tx.keyNewTitle), h("p", { class: "dim" }, tx.keyNewLead),
     form(createKey,
-      field(tx.password, { type: "password", name: "password", autocomplete: "new-password", required: true }),
-      field(tx.password2, { type: "password", name: "password2", autocomplete: "new-password", required: true }),
+      passwordField(tx.password, "password", "new-password"),
+      passwordField(tx.password2, "password2", "new-password"),
       keepBox(),
       submit(tx.create)));
 }
@@ -877,7 +900,7 @@ function viewKeyWords() {
 function viewUnlock() {
   const tx = t();
   return h("section", { class: "panel" }, h("h2", {}, tx.unlockTitle), h("p", { class: "dim" }, tx.unlockLead),
-    form(unlock, field(tx.password.replace(/ \(.*\)$/, ""), { type: "password", name: "password", autocomplete: "current-password", required: true }), keepBox(), submit(tx.unlock)),
+    form(unlock, passwordField(tx.password.replace(/ \(.*\)$/, ""), "password", "current-password"), keepBox(), submit(tx.unlock)),
     btn(tx.lostPassword, () => { st.msg = null; st.view = "recover"; render(); }, "link"));
 }
 
@@ -886,7 +909,7 @@ function viewRecover() {
   return h("section", { class: "panel" }, h("h2", {}, tx.unlockTitle), h("p", { class: "dim" }, tx.recoveryLead),
     form(recover,
       h("label", {}, tx.recoveryWords, h("textarea", { name: "words", rows: "4", autocapitalize: "none", spellcheck: "false", required: true })),
-      field(tx.newPassword, { type: "password", name: "password", autocomplete: "new-password", required: true }),
+      passwordField(tx.newPassword, "password", "new-password"),
       keepBox(),
       submit(tx.restore)),
     btn(tx.back, () => { st.msg = null; st.view = "unlock"; render(); }, "link"));

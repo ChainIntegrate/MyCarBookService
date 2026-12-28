@@ -23,6 +23,13 @@ form { display: grid; gap: 14px; margin-top: 14px; }
 label { display: grid; gap: 6px; color: var(--dim); font-size: .92rem; }
 input, select, textarea { width: 100%; background: #0b0f14; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: inherit; font-size: 16px; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: transparent; }
+.pw { display: grid; gap: 6px; }
+.pw-box { position: relative; }
+.pw-box input { padding-right: 52px; }
+.pw-box input::-ms-reveal { display: none; } /* Edge's own eye: one is enough */
+button.pw-show { position: absolute; top: 0; right: 0; width: 48px; height: 100%; padding: 0; display: grid; place-items: center; background: transparent; color: var(--dim); border-radius: 10px; }
+button.pw-show:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+button.pw-show svg { width: 22px; height: 22px; }
 .hint { font-size: .8rem; color: var(--dim); }
 .grid2 { display: grid; gap: 14px; }
 @media (min-width: 560px) { .grid2 { grid-template-columns: 1fr 1fr; } .panel { padding: 24px; } }
