@@ -75,7 +75,7 @@ Records cannot be rewritten: these must exist before the first business writes o
 - [ ] **3.1 The format of a record** (format 2)
   - [ ] one visit, several jobs; the mileage once
   - [ ] a key for each job inside the same file, so one job can be left out of a shared story and the rest still checks
-  - [ ] the reason of a correction; TankTrace's block and its "confirmed" event
+  - [ ] the reason of a correction; TankTrace's block with its "confirmed" event, prepared by TankTrace before this stage
 - [ ] **3.2 ChainIntegrate's side: `/operator.html`**
   - [ ] activation: from the request to the register, with the link for the business
   - [ ] levels of each register: open, suspend, end; the check made; the history
@@ -125,7 +125,7 @@ GasTrace's system (`gas-cylinder-registry`: `app/`, `android/`, `docs/app.md`).
 
 ## Stage 6 · Gas systems, with TankTrace
 
-- [ ] **6.1 From TankTrace**: the tank's code service, the rules file, the block's format
+- [ ] **6.1 From TankTrace**: the tank's code service and the rules file (the block's format comes with 3.1)
 - [ ] **6.2 Levels** "Tank data" and "Gas systems" (accreditation checked)
 - [ ] **6.3 The deadline** in the car's story: attested, confirmed, waiting for the date, two different dates
 - [ ] **6.4 A gas car with no tank recorded** says so
