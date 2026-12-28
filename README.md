@@ -27,7 +27,7 @@ LUKSO and the like; the words are "sealed archive", "the car's record", "certifi
 Only ChainIntegrate's internal pages (section E) may use technical words: they are not linked and not
 indexed.
 
-Status: **online**, **next** (the order of the work), **later**.
+Status: **online**, **next** (the order of the work), **later**. The whole plan, stage by stage: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ### A. Public site (static, Italian at `/`, English at `/en/`)
 
