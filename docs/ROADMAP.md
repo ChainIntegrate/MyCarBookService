@@ -29,6 +29,19 @@ deployed contracts.
 | Staff phones? | GasTrace's system: the phone makes its own key, the owner authorizes its code, the phone signs, the relayer sends. Its own app, because staff have no ChainIntegrate Account |
 | When is the staff app needed? | After the pilot in the browser: the area works first from the owner's computer or phone |
 
+## What each stage waits for
+
+| Stage | Before it starts | Decided by |
+|---|---|---|
+| 1 | nothing: the plan is ready | the owner's go-ahead |
+| 2 | stage 1 online and tried | — |
+| 3 | the business area approved; TankTrace's block ready (3.1); the account's new version (3.4); after how many days a record counts as late (proposed: 7) | the owner; TankTrace; ChainIntegrate Account |
+| 3.8, the pilot | privacy roles, customers' data and terms | a consultant |
+| 4 | the pilot | the owner |
+| 5 | what happens to a customer's own entries when the dealer certifies the car (5.4) | the owner, on a proposal |
+| 6 | the authority's answers on deadlines (replaced tank, ten years, imported cars); real serial plates; where the code service runs; an accredited installer | the owner, with TankTrace |
+| 7 | stage 3 | — |
+
 ## Stage 1 · A car used by more than one person
 
 The owner lets another account add entries to one car, and takes the permission back at any time. An account is
@@ -86,6 +99,8 @@ Records cannot be rewritten: these must exist before the first business writes o
 - [ ] **3.4 ChainIntegrate Account's catalog** (another repository, a new version of extension and app)
   - [ ] the register's settings (`SetData`), missing today: needed by the first sign-in
   - [ ] to be agreed before 3.5 starts, because it needs a release
+  - [ ] adding a computer to an account created on the phone (not possible with app 0.2.0): without it, a business owner
+    who started from the phone uses the area from the phone only
 - [ ] **3.5 First sign-in**
   - [ ] data password and 24 words; the register's data key; its public key
   - [ ] the relayer sends `setDataSigned` for the allowed keys only
@@ -93,7 +108,8 @@ Records cannot be rewritten: these must exist before the first business writes o
   - [ ] overview: what needs attention, end dates, drafts
   - [ ] cars; new record with one level, servicing; review; signature
   - [ ] drafts when offline, for every job; sent when back online
-  - [ ] corrections, by the owner from an administrator device
+  - [ ] corrections, only by the owner of the business that did the job, from an administrator device; a record on the
+    wrong car is cancelled there and made again on the right one
   - [ ] settings, export, handover of the register
 - [ ] **3.7 The record reaches the car's owner**
   - [ ] its key handed to the holder; past records confirmed by the business
@@ -127,7 +143,11 @@ GasTrace's system (`gas-cylinder-registry`: `app/`, `android/`, `docs/app.md`).
 
 - [ ] **6.1 From TankTrace**: the tank's code service and the rules file (the block's format comes with 3.1)
 - [ ] **6.2 Levels** "Tank data" and "Gas systems" (accreditation checked)
-- [ ] **6.3 The deadline** in the car's story: attested, confirmed, waiting for the date, two different dates
+- [ ] **6.3 The deadline** in the car's story: attested, confirmed, waiting for the date
+  - [ ] two different dates: the nearer one counts, with a notice, until a "Gas systems" business confirms
+  - [ ] a correction that moves the deadline later: both dates shown until confirmed
+  - [ ] an unreadable serial is never matched by itself; a notice if its deadline is nearer
+  - [ ] a new gas car counts from the first registration, a system fitted later from its inspection
 - [ ] **6.4 A gas car with no tank recorded** says so
 - [ ] **6.5 Methane** only when its rules are verified
 
