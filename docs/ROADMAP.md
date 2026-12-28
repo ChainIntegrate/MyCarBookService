@@ -19,7 +19,7 @@ deployed contracts.
 | Business area `/azienda/` | designed ([BUSINESS-AREA.md](BUSINESS-AREA.md)), **to be approved** |
 | Staff phones | the contract, the relayer and the catalog know them; no app yet |
 
-## Decisions
+## Choices (agreed when this page is merged)
 
 | Question | Answer |
 |---|---|
