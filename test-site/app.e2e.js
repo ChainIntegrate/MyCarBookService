@@ -94,7 +94,7 @@ async function main() {
       ledger: { append() {} },
       log: { error: (...a) => console.log("api:", ...a) },
       profiles: {
-        search: async (q) => (/mario/i.test(q) ? [{ address: buyerAddr, name: "Mario", tag: "@Mario#" + buyerAddr.slice(2, 6).toLowerCase(), picture: null }, { address: otherMario, name: "Mario", tag: "@Mario#" + otherMario.slice(2, 6).toLowerCase(), picture: null }] : []),
+        search: async (q) => (/mario/i.test(q) ? [{ address: buyerAddr, name: "Mario", tag: "@Mario#" + buyerAddr.slice(2, 6).toLowerCase(), picture: null }, { address: otherMario, name: "Mario", tag: "@Mario#" + otherMario.slice(2, 6).toLowerCase(), picture: null }] : /simone/i.test(q) ? [{ address: upAddr, name: "Simone", tag: "@Simone#" + upAddr.slice(2, 6).toLowerCase(), picture: null }] : []),
         byAddress: async (a) => ({ address: a, name: a === buyerAddr ? "Mario" : "Simone", tag: (a === buyerAddr ? "@Mario#" : "@Simone#") + a.slice(2, 6).toLowerCase(), picture: null }),
       },
     });
@@ -539,6 +539,63 @@ async function main() {
     assert(story500.includes("2 voci del proprietario precedente") && !story500.includes("Nota privata del venditore"), "without the entries: the buyer sees how many, not what they say: " + story500.slice(0, 160));
     assert(story500.includes("Passaggio di proprietà") && story500.includes("Offerta a un altro account") && await buyer.getByText("Libretto di un privato").isVisible(), "the story names the offer and the change of owner; the car is a private owner's logbook, not \"created by you\"");
     await buyer.screenshot({ path: path.join(SHOTS, "app-received.png"), fullPage: true });
+
+    // The buyer moves the Panda to another account of theirs: the first owner's account stands in for it.
+    const tilesOf = async (pg) => (await pg.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
+    await buyer.getByRole("button", { name: /Torna alle auto|Le mie auto/ }).first().click();
+    await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
+    await buyer.locator(".entries").waitFor();
+    const before = await tilesOf(buyer);
+    await buyer.getByRole("button", { name: "Sposta su un altro mio account" }).click();
+    assert(await buyer.locator("input[name=withEntries]").count() === 0, "moving to one's other account: no choice about the entries, all of them move");
+    await buyer.getByLabel(/Cerca il tuo altro account/).fill("Simone");
+    await buyer.getByRole("button", { name: "Cerca", exact: true }).click();
+    const other = "#" + upAddr.slice(2, 6).toLowerCase();
+    await buyer.getByRole("button", { name: new RegExp(other) }).click();
+    await buyer.screenshot({ path: path.join(SHOTS, "app-move.png"), fullPage: true });
+    await buyer.getByRole("button", { name: /Controlla lo spostamento a/ }).click();
+    await buyer.screenshot({ path: path.join(SHOTS, "app-move-review.png"), fullPage: true });
+    await buyer.getByRole("button", { name: "Conferma e sposta" }).click();
+    await buyer.getByText(/Quasi fatto/).waitFor({ timeout: 60000 });
+    await page.goto(url);
+    await openLogbook(page, "una nuova password lunga");
+    await page.getByRole("button", { name: /Fiat Panda/ }).click();
+    await page.getByRole("heading", { name: "Sposta l'auto su questo account" }).waitFor();
+    assert(await page.getByLabel(/Chilometri alla consegna/).count() === 0 && await page.getByText(/Conferma solo se anche l'altro account è tuo/).isVisible(), "confirming the move: no handover km, and a warning if the other account is not one's own");
+    await page.screenshot({ path: path.join(SHOTS, "app-move-receive.png"), fullPage: true });
+    await page.getByRole("button", { name: "È mia, sposta qui" }).click();
+    await page.getByText(/Fatto: l'auto è su questo account/).waitFor({ timeout: 60000 });
+    await page.getByRole("button", { name: /Fiat Panda/ }).click();
+    await page.locator(".entries").waitFor();
+    const movedStory = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
+    const movedDetails = (await page.locator(".details").first().innerText()).replace(/\s+/g, " ");
+    assert(await tilesOf(page) === before && movedDetails === buyerDetails, "after the move the way it came to its owner and the statistics are unchanged: " + movedDetails);
+    assert(movedStory.includes("Voce del nuovo proprietario") && movedStory.includes("Pieno prima del viaggio") && !movedStory.includes("Non te le ha passate"), "the whole story moves, across the keys of both owners");
+    assert(/Cambio di account/.test(movedStory) && (movedStory.match(/Passaggio di proprietà/g) || []).length === 1, "the story says change of account, not another change of owner");
+    assert(await page.locator(".entries li", { hasText: "Voce del nuovo proprietario" }).locator(".tag").count() === 0, "the entries written from the other account are the owner's own");
+    await page.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
+    assert(true, "the photos open after the move");
+    await page.screenshot({ path: path.join(SHOTS, "app-moved.png"), fullPage: true });
+
+    // Sold after a move, with the entries: the buyer reads the whole story, and the seller's accounts are both the earlier owner's.
+    await page.getByRole("button", { name: "Vendi o cedi" }).click();
+    await page.getByLabel(/Cerca chi riceve/).fill(buyerTag);
+    await page.getByRole("button", { name: "Cerca", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(buyerTag) }).click();
+    await page.getByRole("button", { name: `Controlla l'offerta a ${buyerTag}` }).click();
+    await page.getByRole("button", { name: "Conferma e offri" }).click();
+    await page.getByText(/Offerta inviata/).waitFor({ timeout: 60000 });
+    await buyer.goto(url);
+    await openLogbook(buyer, "password del compratore");
+    await buyer.locator(".offered").getByRole("button", { name: /Fiat Panda/ }).click();
+    await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
+    await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
+    await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
+    await buyer.locator(".entries").waitFor();
+    const resold = (await buyer.locator(".entries").innerText()).replace(/\s+/g, " ");
+    assert(resold.includes("Pieno prima del viaggio") && resold.includes("Voce del nuovo proprietario") && resold.includes("Cambio di account") && (resold.match(/Passaggio di proprietà/g) || []).length === 2,
+      "sold after a move: the buyer reads the whole story, with two changes of owner and one of account");
+    assert(await buyer.locator(".entries li", { hasText: "Pieno prima del viaggio" }).locator(".tag").count() === 1 && /Usata, dal .* con 12\.200 km/.test((await buyer.locator(".details").first().innerText()).replace(/\s+/g, " ")), "and it is a used car for the buyer again");
     await buyer.context().close();
     await page.goto(url);
     await openLogbook(page, "una nuova password lunga");

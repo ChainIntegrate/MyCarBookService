@@ -69,7 +69,8 @@ module.exports = {
         <li>"Controlla l'offerta", poi "Conferma e offri". L'auto resta tua finché l'altro non accetta; fino ad allora puoi premere "Annulla l'offerta". Attenzione: chi riceve l'offerta legge subito la scheda (e le voci, se le passi), anche se poi annulli.</li>
         <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda, indica la data del passaggio e i chilometri alla consegna (già proposti dall'ultima lettura sigillata) e preme "Ricevi l'auto". Per chi la riceve è un'auto usata da quel momento: i suoi chilometri e il suo costo al chilometro partono da lì.</li>
       </ol>
-      <p>Nessuno può mandarti un'auto senza il tuo sì.</p>`,
+      <p>Nessuno può mandarti un'auto senza il tuo sì.</p>
+      <p><strong>Cambi solo account?</strong> Se l'auto resta tua, usa "Sposta su un altro mio account": passano scheda, voci e foto, e la data e i chilometri di acquisto e le statistiche non cambiano. Prima entra in CarTrace una volta con il nuovo account e crea la chiave del libretto; poi sposta l'auto da quello vecchio e conferma da quello nuovo, tutti e due da un dispositivo amministratore. Nella storia compare "Cambio di account".</p>`,
 
     gd8t: "8 · Dal telefono",
     gd8: `<p>Nell'app ChainIntegrate Account, l'icona di CarTrace apre il tuo libretto. Funziona come dal computer; ogni operazione la confermi nella finestra dell'app, con impronta, volto o PIN.</p>
@@ -157,7 +158,8 @@ module.exports = {
         <li>"Check the offer", then "Confirm and offer". The car stays yours until the other accepts; until then you can press "Cancel the offer". Mind: the receiver reads the details (and the entries, if you hand them over) at once, even if you cancel later.</li>
         <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details, gives the date of the handover and the mileage then (already filled from the latest sealed reading) and presses "Receive the car". For the receiver it is a used car from then on: their own mileage and cost per km start there.</li>
       </ol>
-      <p>Nobody can send you a car without your yes.</p>`,
+      <p>Nobody can send you a car without your yes.</p>
+      <p><strong>Only changing account?</strong> If the car stays yours, use "Move to another account of mine": details, entries and photos all move, and the purchase's date and mileage and the statistics stay as they are. First sign in to CarTrace once with the new account and create the logbook's key; then move the car from the old one and confirm from the new one, both from an administrator device. The story shows "Change of account".</p>`,
 
     gd8t: "8 · On the phone",
     gd8: `<p>In the ChainIntegrate Account app, CarTrace's icon opens your logbook. It works as on the computer; you confirm each operation in the app's window, with fingerprint, face or PIN.</p>
