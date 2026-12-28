@@ -281,7 +281,9 @@ the owner's data has its own key, as a business's register (GasTrace §5):
   photo's reference…) and every entry are encrypted with it; `since` is `{ how: "new", date: <registration>, km: 0 }`
   or `{ how: "used", date: <purchase>, km: <km at purchase> }` (decision of 20 December 2026): the owner's distances
   and cost per km start there, and a dealer delivering a new car writes `{ how: "new", date: <delivery>, km }`; a new epoch starts when the owner hands the car over **without** their personal entries, so the
-  buyer gets the new epoch's key and not the old one;
+  buyer gets the new epoch's key and not the old one; and **another one at every receipt** (decision of 22 December
+  2026), wrapped for the new owner alone, so the seller, who keeps the keys of what was written before, never holds
+  the key of what the buyer writes next. A new epoch's name follows every name the car's files use (`car:N+1`).
 - it reaches its holders wrapped: ECDH-ES with an ephemeral P-256 key against the recipient's public key, HKDF-SHA256
   (info `cartrace:wrap:v1`, the recipient's key id), AES-256-GCM: `{ kid, epk, iv, ct }` where `kid` is the
   recipient key's id (the first 8 bytes of SHA-256 of its public key, hex).

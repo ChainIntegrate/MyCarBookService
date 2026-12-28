@@ -87,8 +87,33 @@ function h(tag, attrs, ...children) {
   for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c));
   return el;
 }
+/** A value in a list of details: a code (VIN, plate) stays on one line and in fixed-width type, any other text wraps. */
+const dd = (v) => h("dd", { class: /^[A-Z0-9-]{5,17}$/.test(String(v)) ? "code" : null }, String(v));
 const btn = (label, onclick, cls = "") => h("button", { type: "button", class: cls, onclick, disabled: st.busy ? true : null }, label);
 const field = (label, attrs, hint) => h("label", {}, label, h("input", attrs), hint ? h("span", { class: "hint" }, hint) : null);
+/** The eye on a password's button: open, or crossed out while the password is readable. */
+function eye(crossed) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0" + (crossed ? "M4 4l16 16" : ""));
+  svg.append(path);
+  return svg;
+}
+/** A password with its "show" button. Every redraw (so every submission too) hides it again. */
+function passwordField(label, name, autocomplete) {
+  const id = `pw-${name}`;
+  const input = h("input", { id, type: "password", name, autocomplete, autocapitalize: "none", spellcheck: "false", required: true });
+  const toggle = h("button", { type: "button", class: "pw-show", onclick: () => { input.type = input.type === "password" ? "text" : "password"; draw(); } });
+  const draw = () => {
+    const shown = input.type === "text";
+    toggle.replaceChildren(eye(shown));
+    toggle.title = shown ? t().hidePassword : t().showPassword;
+    toggle.setAttribute("aria-label", toggle.title);
+  };
+  draw();
+  return h("div", { class: "pw" }, h("label", { for: id }, label), h("div", { class: "pw-box" }, input, toggle)); // the button stays out of the label
+}
 const say = (text, cls = "err") => { st.msg = { text, cls }; st.busy = null; render(); };
 const busy = (text) => { st.busy = text; render(); };
 const fmtMonth = (d) => new Date(d).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "short", year: "numeric" });
@@ -359,9 +384,11 @@ async function readCar(tokenId, full) {
   car.pending = ZERO_ADDRESS;
   try { car.pending = getAddress(await v.pendingTransferOf(tokenId)); } catch { /* none */ }
   car.keyring = {}; // the car's keys this owner holds, by their name (car:1, car:2…)
+  car.kids = new Set(); // every key name the car's files use, readable or not (a new key takes the next one)
   try {
     const bytes = await fetchFile(ref, latestRecord ? latestRecord.args.contentHash : null);
     const file = C.parseFile(bytes);
+    car.kids.add(file.kid);
     car.key = await C.unwrapMine(file.keys, st.privateKey, st.keyRecord.publicKey);
     if (!car.key) throw new Error("no key");
     car.kid = file.kid;
@@ -379,6 +406,7 @@ async function readCar(tokenId, full) {
       try {
         const bytes = await fetchFile(r, l.args.contentHash);
         const f = C.parseFile(bytes);
+        car.kids.add(f.kid);
         let k = car.keyring[f.kid];
         if (!k) { k = await C.unwrapMine(f.keys, st.privateKey, st.keyRecord.publicKey); if (k) car.keyring[f.kid] = k; }
         if (k && l.name === "VehicleRecordUpdated") {
@@ -401,6 +429,7 @@ async function readCar(tokenId, full) {
       e.previous = e.holder !== st.account; // written by an earlier owner
       try {
         const bytes = await fetchFile(toUtf8String(l.args.entryRef), l.args.contentHash);
+        car.kids.add(C.parseFile(bytes).kid);
         const k = car.keyring[C.parseFile(bytes).kid];
         if (k) {
           e.kid = C.parseFile(bytes).kid;
@@ -631,8 +660,7 @@ async function confirmSell() {
     let key = c.key, kid = c.kid;
     if (!withEntries) {
       key = C.newCarKey();
-      const n = Math.max(0, ...Object.keys(c.keyring).map((k) => Number((/^car:(\d+)$/.exec(k) || [])[1] || 0))) + 1;
-      kid = `car:${n}`;
+      kid = nextKid(c);
     }
     const keys = [await C.wrapFor(st.keyRecord.publicKey, key), await C.wrapFor(publicKey, key)];
     // The latest reading goes with the offer: the buyer starts from it even without the entries.
@@ -650,6 +678,12 @@ async function confirmSell() {
     if (!st.msg) st.msg = { text: tx.offerSent, cls: "ok" };
     render();
   } catch (e) { say(errorText(e)); }
+}
+
+/** The name of a car's next key: after every name its files use (car:1, car:2…), readable or not. */
+function nextKid(car) {
+  const names = [...(car.kids || []), ...Object.keys(car.keyring || {})];
+  return `car:${Math.max(0, ...names.map((k) => Number((/^car:(\d+)$/.exec(k) || [])[1] || 0))) + 1}`;
 }
 
 /** The car's latest known mileage: its highest sealed reading, or the km of how it came to its owner. */
@@ -706,7 +740,10 @@ async function receiveCar(form) {
     await send(IV.encodeFunctionData("acceptTransfer", [c.tokenId]));
     busy(tx.encrypting);
     const { offeredTo, offeredAt, offeredKm, ...kept } = d; // eslint-disable-line no-unused-vars
-    const file = await C.encryptFile(c.key, c.kid, { ...kept, since: { how: "used", date, km }, received: new Date().toISOString() }, [await C.wrapFor(st.keyRecord.publicKey, c.key)]);
+    // A new key, for the new owner alone: whoever offered the car keeps the keys of what was written before (they
+    // had them), never the one of what comes next. The earlier keys stay readable through the earlier versions.
+    const key = C.newCarKey();
+    const file = await C.encryptFile(key, nextKid(c), { ...kept, since: { how: "used", date, km }, received: new Date().toISOString() }, [await C.wrapFor(st.keyRecord.publicKey, key)]);
     const rec = await store(file);
     await send(IV.encodeFunctionData("updateRecord", [c.tokenId, rec.hash, toUtf8Bytes(rec.ref)]));
     st.receiving = null;
@@ -847,8 +884,8 @@ function viewKeyNew() {
   const tx = t();
   return h("section", { class: "panel" }, h("h2", {}, tx.keyNewTitle), h("p", { class: "dim" }, tx.keyNewLead),
     form(createKey,
-      field(tx.password, { type: "password", name: "password", autocomplete: "new-password", required: true }),
-      field(tx.password2, { type: "password", name: "password2", autocomplete: "new-password", required: true }),
+      passwordField(tx.password, "password", "new-password"),
+      passwordField(tx.password2, "password2", "new-password"),
       keepBox(),
       submit(tx.create)));
 }
@@ -863,7 +900,7 @@ function viewKeyWords() {
 function viewUnlock() {
   const tx = t();
   return h("section", { class: "panel" }, h("h2", {}, tx.unlockTitle), h("p", { class: "dim" }, tx.unlockLead),
-    form(unlock, field(tx.password.replace(/ \(.*\)$/, ""), { type: "password", name: "password", autocomplete: "current-password", required: true }), keepBox(), submit(tx.unlock)),
+    form(unlock, passwordField(tx.password.replace(/ \(.*\)$/, ""), "password", "current-password"), keepBox(), submit(tx.unlock)),
     btn(tx.lostPassword, () => { st.msg = null; st.view = "recover"; render(); }, "link"));
 }
 
@@ -872,7 +909,7 @@ function viewRecover() {
   return h("section", { class: "panel" }, h("h2", {}, tx.unlockTitle), h("p", { class: "dim" }, tx.recoveryLead),
     form(recover,
       h("label", {}, tx.recoveryWords, h("textarea", { name: "words", rows: "4", autocapitalize: "none", spellcheck: "false", required: true })),
-      field(tx.newPassword, { type: "password", name: "password", autocomplete: "new-password", required: true }),
+      passwordField(tx.newPassword, "password", "new-password"),
       keepBox(),
       submit(tx.restore)),
     btn(tx.back, () => { st.msg = null; st.view = "unlock"; render(); }, "link"));
@@ -983,7 +1020,7 @@ function viewCar() {
   return h("section", {},
     btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"),
     h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c)),
-    c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
+    c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])),
     c.key && c.details ? h("div", { class: "car-actions" },
       btn(tx.editDetails, () => { st.msg = null; st.view = "editCar"; render(); }, "link"),
       c.pending === ZERO_ADDRESS ? btn(tx.sell, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.view = "sell"; render(); }, "link") : null) : null,
@@ -1037,7 +1074,7 @@ function viewReview() {
     r.duplicate ? h("p", { class: "warn" }, tx.alreadyInLogbook) : null,
     r.certified ? h("p", { class: "msg err" }, tx.alreadyCertified) : null,
     h("h3", { class: "sub" }, tx.reviewPrivate),
-    h("dl", { class: "details" }, rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => [h("dt", {}, k), h("dd", {}, String(val))])),
+    h("dl", { class: "details" }, rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => [h("dt", {}, k), dd(val)])),
     r.type === "entry" && (st.photos || []).length ? h("div", { class: "thumbs" }, st.photos.map((p) => h("img", { src: p.url, alt: "", class: "thumb" }))) : null,
     h("h3", { class: "sub" }, tx.reviewPublic),
     h("p", { class: "dim" }, r.type === "car" ? tx.publicCar : tx.publicEntry),
@@ -1113,7 +1150,7 @@ function viewReceive() {
   const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year]].filter((x) => x[1]);
   return h("section", { class: "panel review" },
     h("h2", {}, tx.receiveTitle), h("p", {}, h("b", {}, carName(c)), " ", statusTag(c)),
-    c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
+    c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])),
     h("p", { class: "forever" }, tx.receiveForever),
     form(receiveCar,
       h("p", { class: "dim small" }, tx.handoverLead),
@@ -1128,7 +1165,7 @@ function viewEditCar() {
   const tx = t();
   const d = st.car.details;
   return h("section", { class: "panel" }, h("h2", {}, tx.editTitle), h("p", { class: "dim" }, carName(st.car)),
-    h("dl", { class: "details" }, h("dt", {}, tx.vin.replace(/ \(.*\)$/, "")), h("dd", {}, d.vin)),
+    h("dl", { class: "details" }, h("dt", {}, tx.vin.replace(/ \(.*\)$/, "")), dd(d.vin)),
     h("p", { class: "dim small" }, tx.vinFixed),
     form(editDetails,
       h("div", { class: "grid2" },
