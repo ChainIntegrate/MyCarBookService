@@ -25,7 +25,7 @@ module.exports = {
     pv1t: "1 · In breve",
     pv1: `<ul>
       <li><b>Il telaio non viene mai pubblicato.</b> Dal numero di telaio (VIN) il servizio calcola un codice anonimo dell'auto, con una chiave segreta di ChainIntegrate. Il telaio non viene conservato né scritto nei registri.</li>
-      <li><b>I contenuti sono cifrati prima di lasciare il tuo dispositivo.</b> Lavori, chilometri, importi, targa, foto e documenti vengono cifrati sul tuo computer o telefono. Le chiavi per aprirli restano a te (e, per i loro interventi, alle aziende): ChainIntegrate non le ha e non può leggere i contenuti.</li>
+      <li><b>I contenuti sono cifrati prima di lasciare il tuo dispositivo.</b> Lavori, chilometri, importi, targa, foto e documenti vengono cifrati sul tuo computer o telefono. Le chiavi per aprirli restano a te, alle persone a cui fai vedere la storia di un'auto e, per i loro interventi, alle aziende: ChainIntegrate non le ha e non può leggere i contenuti.</li>
       <li><b>Alcune informazioni sono pubbliche e permanenti</b> (punto 5): per esempio che esiste un'auto con un certo codice anonimo, quale account la tiene, quando sono state aggiunte voci e interventi e da quale azienda.</li>
       <li>Un solo cookie tecnico, per restare collegato. Nessuna pubblicità, nessun tracciamento, nessuna statistica d'uso.</li>
     </ul>`,
@@ -59,12 +59,12 @@ module.exports = {
       <li>quale azienda ha registrato un intervento e con quale ruolo (officina, concessionario…): di un'azienda si vede quindi l'elenco dei codici anonimi delle auto su cui ha lavorato, con le date;</li>
       <li>per ogni voce e intervento, un sigillo dei chilometri (il valore non è leggibile, ma chi riceve la storia può verificare che non sia stato cambiato) e il riferimento al contenuto cifrato.</li>
     </ul>Non sono pubblici, perché cifrati: telaio, targa, chilometri, tipo di lavori, importi, note, foto e documenti.<br><br>
-    <b>L'archivio dei file.</b> Schede, voci e foto, una volta cifrate, vanno nell'archivio dei file di ChainIntegrate. È un archivio condiviso: ogni file ha un indirizzo ricavato dal suo contenuto, chiunque conosca quell'indirizzo può scaricarlo, e altri server della stessa rete possono conservarne una copia. Per questo ci mettiamo solo file cifrati: chi li scarica ottiene dati illeggibili senza le chiavi, che restano a te. ChainIntegrate può togliere un file dal proprio archivio, ma non può garantire che sparisca da eventuali copie altrui, che restano comunque illeggibili.<br><br>
+    <b>L'archivio dei file.</b> Schede, voci e foto, una volta cifrate, vanno nell'archivio dei file di ChainIntegrate. È un archivio condiviso: ogni file ha un indirizzo ricavato dal suo contenuto, chiunque conosca quell'indirizzo può scaricarlo, e altri server della stessa rete possono conservarne una copia. Per questo ci mettiamo solo file cifrati: chi li scarica ottiene dati illeggibili senza le chiavi, che restano a te e a chi scegli tu. ChainIntegrate può togliere un file dal proprio archivio, ma non può garantire che sparisca da eventuali copie altrui, che restano comunque illeggibili.<br><br>
     Se preferisci discrezione, usa per le tue auto un account con un nome neutro e senza immagine.`,
     pv6t: "6 · Chi può leggere cosa",
     pv6: `<ul>
       <li><b>Tu</b>, proprietario: la scheda e le voci delle tue auto, e gli interventi che le aziende ti consegnano.</li>
-      <li><b>Chi usa la tua auto su tuo invito</b>: tutta la storia, oppure solo marca, modello, targa, ultimi chilometri e le proprie voci, come scegli tu. Se lo togli non legge ciò che aggiungi dopo la tua conferma; quello che ha già potuto leggere resta leggibile per lui. Nelle voci che confermi resta il nome del suo account, che vede anche chi riceve la storia da te.</li>
+      <li><b>Chi usa la tua auto su tuo invito</b>: tutta la storia, oppure solo marca, modello, targa, ultimi chilometri e le proprie voci, come scegli tu. Se vedeva tutta la storia e lo togli, ti chiediamo di confermare la rimozione: una volta confermata, non può più leggere ciò che aggiungi da quel momento. Quello che ha già potuto leggere resta leggibile per lui. Nelle voci che confermi resta il nome del suo account, che vede anche chi riceve la storia da te.</li>
       <li><b>Un'azienda</b>: i propri interventi; quelli di altri solo se glieli condividi tu.</li>
       <li><b>Un compratore, un perito, un'assicurazione</b>: solo ciò che condividi tu, con un link che scegli tu (tutta la storia, un periodo, senza importi o documenti).</li>
       <li><b>ChainIntegrate</b>: le informazioni pubbliche del punto 5, non i contenuti.</li>
@@ -151,7 +151,7 @@ module.exports = {
     pv1t: "1 · In short",
     pv1: `<ul>
       <li><b>The VIN is never published.</b> From the vehicle identification number the service computes an anonymous code for the car, with a secret key of ChainIntegrate. The VIN is neither kept nor written to any log.</li>
-      <li><b>Contents are encrypted before they leave your device.</b> Work, mileage, amounts, plate, photos and documents are encrypted on your computer or phone. The keys that open them stay with you (and, for their own services, with the businesses): ChainIntegrate does not have them and cannot read the contents.</li>
+      <li><b>Contents are encrypted before they leave your device.</b> Work, mileage, amounts, plate, photos and documents are encrypted on your computer or phone. The keys that open them stay with you, with the people you let see a car's story and, for their own services, with the businesses: ChainIntegrate does not have them and cannot read the contents.</li>
       <li><b>Some information is public and permanent</b> (section 5): for example that a car with a given anonymous code exists, which account holds it, when entries and services were added and by which business.</li>
       <li>A single technical cookie, to keep you signed in. No ads, no tracking, no usage statistics.</li>
     </ul>`,
@@ -185,12 +185,12 @@ module.exports = {
       <li>which business recorded a service and in which role (workshop, dealer…): for a business, then, the list of the anonymous codes of the cars it worked on, with the dates, is visible;</li>
       <li>for each entry and service, a seal of the mileage (the value cannot be read, but whoever receives the story can check it was not changed) and the reference to the encrypted content.</li>
     </ul>Not public, because encrypted: VIN, plate, mileage, kind of work, amounts, notes, photos and documents.<br><br>
-    <b>The file archive.</b> Details, entries and photos, once encrypted, go to ChainIntegrate's file archive. It is a shared archive: each file has an address derived from its content, anyone who knows that address can download it, and other servers of the same network may keep a copy. This is why we put only encrypted files there: whoever downloads them gets data that cannot be read without the keys, which stay with you. ChainIntegrate can remove a file from its own archive, but cannot guarantee it disappears from copies others may hold, which stay unreadable anyway.<br><br>
+    <b>The file archive.</b> Details, entries and photos, once encrypted, go to ChainIntegrate's file archive. It is a shared archive: each file has an address derived from its content, anyone who knows that address can download it, and other servers of the same network may keep a copy. This is why we put only encrypted files there: whoever downloads them gets data that cannot be read without the keys, which stay with you and with whoever you choose. ChainIntegrate can remove a file from its own archive, but cannot guarantee it disappears from copies others may hold, which stay unreadable anyway.<br><br>
     If you prefer discretion, keep your cars in an account with a neutral name and no picture.`,
     pv6t: "6 · Who can read what",
     pv6: `<ul>
       <li><b>You</b>, the owner: your cars' details and entries, and the services businesses hand over to you.</li>
-      <li><b>Whoever uses your car at your invitation</b>: the whole story, or only make, model, plate, latest mileage and their own entries, as you choose. If you remove them they do not read what you add after your confirmation; what they could already read stays readable for them. The entries you confirm keep the name of their account, which whoever receives the story from you sees too.</li>
+      <li><b>Whoever uses your car at your invitation</b>: the whole story, or only make, model, plate, latest mileage and their own entries, as you choose. If they saw the whole story and you remove them, we ask you to confirm the removal: once confirmed, they can no longer read what you add from then on. What they could already read stays readable for them. The entries you confirm keep the name of their account, which whoever receives the story from you sees too.</li>
       <li><b>A business</b>: its own services; other businesses' only if you share them.</li>
       <li><b>A buyer, an appraiser, an insurer</b>: only what you share, with a link you choose (the whole story, a period, without amounts or documents).</li>
       <li><b>ChainIntegrate</b>: the public information of section 5, not the contents.</li>
