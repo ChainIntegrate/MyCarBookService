@@ -12,7 +12,7 @@ const ACC_TERMS = "https://account.chainintegrate.it/termini.html";
 
 module.exports = {
   it: {
-    legalUpdated: "Ultimo aggiornamento: 20 dicembre 2026 (le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto, il libretto tenuto aperto sul dispositivo).",
+    legalUpdated: "Ultimo aggiornamento: 29 dicembre 2026 (le persone che usano un'auto; il 20 dicembre: le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto, il libretto tenuto aperto sul dispositivo).",
     legalBack: "Torna a CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Termini di servizio",
@@ -48,6 +48,7 @@ module.exports = {
       <li><b>Le foto</b> (fino a 3 per voce, per esempio la fattura o lo scontrino; per ora solo immagini, non PDF): prima di lasciare il tuo dispositivo vengono ricodificate, così perdono la posizione, il modello del telefono, la data di scatto e gli altri dati nascosti, e poi cifrate con la chiave dell'auto. Fotografa solo ciò che serve: evita documenti con dati di altre persone.</li>
       <li><b>Quando cerchi chi riceve un'auto</b>: il nome che scrivi, che il server di CarTrace cerca nell'indice pubblico dei profili degli account (punto 8), e l'elenco dei risultati, con l'indicazione di chi ha già un libretto CarTrace. Nulla viene conservato. Base: esecuzione del servizio.</li>
       <li><b>Quando confermi un'operazione</b> (aggiungere un'auto, una voce, offrirla o riceverla): la invia il servizio degli account (vedi la sua informativa). Per le aziende, gli interventi firmati vengono inviati dal servizio di CarTrace, che annota registro, tipo di operazione, riferimento e data. Base: esecuzione del servizio e legittimo interesse alla sicurezza (art. 6.1.f).</li>
+      <li><b>Quando fai usare un'auto a un'altra persona</b>: quale account hai invitato, a quale auto, cosa può vedere e se ha accettato; le voci e le foto che ti manda, cifrate, in attesa che tu le confermi o le rifiuti. Il server sa chi le ha mandate e quando, non cosa contengono. Base: esecuzione del servizio.</li>
       <li><b>L'indirizzo IP</b>: il servizio lo usa per limitare le richieste ripetute, solo in memoria, per circa un minuto; il server web lo registra come per ogni sito (punto 7). Base: legittimo interesse alla sicurezza.</li>
     </ul>Non usiamo i dati per altri scopi, non li vendiamo e non facciamo profilazione.`,
     pv5t: "5 · Cosa diventa pubblico",
@@ -63,6 +64,7 @@ module.exports = {
     pv6t: "6 · Chi può leggere cosa",
     pv6: `<ul>
       <li><b>Tu</b>, proprietario: la scheda e le voci delle tue auto, e gli interventi che le aziende ti consegnano.</li>
+      <li><b>Chi usa la tua auto su tuo invito</b>: tutta la storia, oppure solo marca, modello, targa, ultimi chilometri e le proprie voci, come scegli tu. Se lo togli non legge ciò che aggiungi dopo la tua conferma; quello che ha già potuto leggere resta leggibile per lui. Nelle voci che confermi resta il nome del suo account, che vede anche chi riceve la storia da te.</li>
       <li><b>Un'azienda</b>: i propri interventi; quelli di altri solo se glieli condividi tu.</li>
       <li><b>Un compratore, un perito, un'assicurazione</b>: solo ciò che condividi tu, con un link che scegli tu (tutta la storia, un periodo, senza importi o documenti).</li>
       <li><b>ChainIntegrate</b>: le informazioni pubbliche del punto 5, non i contenuti.</li>
@@ -71,6 +73,7 @@ module.exports = {
     pv7: `<ul>
       <li>I file cifrati restano nell'archivio di ChainIntegrate finché il servizio esiste, anche se un'azienda chiude o non rinnova: la storia della tua auto non si perde. Se il servizio chiude, lo comunichiamo con almeno 60 giorni di anticipo, per permetterti di scaricare i tuoi dati.</li>
       <li>Un file caricato per una voce che poi non hai sigillato (per esempio se hai annullato la conferma) può essere tolto dall'archivio dopo 48 ore.</li>
+      <li>Le voci mandate da chi usa la tua auto: le foto finché non confermi, rifiuti o chi le ha mandate le ritira; il testo cifrato resta sul server per chi l'ha scritto finché usa l'auto. Quando l'auto passa a un altro account si cancella tutto. Le copie di sicurezza del server durano 30 giorni.</li>
       <li>L'elenco dei file archiviati (punto 4) e il registro delle operazioni inviate per le aziende: finché il servizio è attivo; le operazioni inviate, nel dettaglio, 7 giorni.</li>
       <li>I contatori dei limiti d'uso: un giorno. Il cookie di sessione: al massimo 7 giorni, o finché esci.</li>
       <li>I registri tecnici dei server (eventi dei servizi, che non contengono contenuti né telai) e quelli del server web (indirizzo IP di chi apre il sito): al massimo 30 giorni.</li>
@@ -136,7 +139,7 @@ module.exports = {
   },
 
   en: {
-    legalUpdated: "Last updated: 20 December 2026 (photos in the logbook's entries, finding by name whoever receives a car, the logbook kept open on the device).",
+    legalUpdated: "Last updated: 29 December 2026 (people who use a car; on 20 December: photos in the logbook's entries, finding by name whoever receives a car, the logbook kept open on the device).",
     legalBack: "Back to CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Terms of service",
@@ -171,6 +174,7 @@ module.exports = {
       <li><b>Photos</b> (up to 3 per entry, for example the invoice or the receipt; for now pictures only, no PDF): before they leave your device they are re-encoded, so they lose the location, the phone's model, the time taken and other hidden data, and then encrypted with the car's key. Photograph only what is needed: avoid documents with other people's data.</li>
       <li><b>When you look for whoever receives a car</b>: the name you type, which CarTrace's server looks up in the public index of the accounts' profiles (section 8), and the list of results, showing who already has a CarTrace logbook. Nothing is kept. Basis: performing the service.</li>
       <li><b>When you confirm an operation</b> (adding a car or an entry, offering or receiving a car): the account service sends it (see its policy). For businesses, signed services are sent by CarTrace's service, which notes the register, the kind of operation, a reference and the date. Basis: performing the service and the legitimate interest in security (Art. 6.1.f).</li>
+      <li><b>When you let another person use a car</b>: which account you invited, to which car, what it may see and whether it accepted; the entries and photos it sends you, encrypted, waiting for you to confirm or refuse them. The server knows who sent them and when, not what they hold. Basis: performing the service.</li>
       <li><b>The IP address</b>: the service uses it to limit repeated requests, in memory only, for about a minute; the web server logs it as for any site (section 7). Basis: legitimate interest in security.</li>
     </ul>The data is used for nothing else, never sold, and there is no profiling.`,
     pv5t: "5 · What becomes public",
@@ -186,6 +190,7 @@ module.exports = {
     pv6t: "6 · Who can read what",
     pv6: `<ul>
       <li><b>You</b>, the owner: your cars' details and entries, and the services businesses hand over to you.</li>
+      <li><b>Whoever uses your car at your invitation</b>: the whole story, or only make, model, plate, latest mileage and their own entries, as you choose. If you remove them they do not read what you add after your confirmation; what they could already read stays readable for them. The entries you confirm keep the name of their account, which whoever receives the story from you sees too.</li>
       <li><b>A business</b>: its own services; other businesses' only if you share them.</li>
       <li><b>A buyer, an appraiser, an insurer</b>: only what you share, with a link you choose (the whole story, a period, without amounts or documents).</li>
       <li><b>ChainIntegrate</b>: the public information of section 5, not the contents.</li>
@@ -194,6 +199,7 @@ module.exports = {
     pv7: `<ul>
       <li>The encrypted files stay in ChainIntegrate's archive as long as the service exists, even if a business closes or does not renew: your car's story is not lost. If the service closes, we will tell you at least 60 days in advance, so you can download your data.</li>
       <li>A file uploaded for an entry you then did not seal (for example if you cancelled the confirmation) may be removed from the archive after 48 hours.</li>
+      <li>The entries sent by whoever uses your car: the photos until you confirm or refuse them, or their author withdraws them; the encrypted text stays on the server for its author while they use the car. When the car passes to another account all of it is erased. The server's backups last 30 days.</li>
       <li>The list of stored files (section 4) and the log of the operations sent for businesses: while the service runs; the operations sent, in detail, 7 days.</li>
       <li>The usage counters: one day. The session cookie: at most 7 days, or until you sign out.</li>
       <li>The servers' technical logs (the services' events, which hold no contents and no VINs) and the web server's logs (the IP address of whoever opens the site): at most 30 days.</li>

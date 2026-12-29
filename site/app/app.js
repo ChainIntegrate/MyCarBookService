@@ -14,6 +14,7 @@ const { JsonRpcProvider, FetchRequest, Contract, Interface, getAddress, isAddres
 const C = require("../lib/crypto");
 const device = require("./device");
 const { carStats, vinCheck } = require("./stats");
+const P = require("./people");
 const WORDS = require("./strings");
 const CONFIG = require("./config.json");
 
@@ -59,6 +60,8 @@ const st = {
   check: null, // the words asked back
   cars: [],
   car: null,
+  uses: [], // other owners' cars this account may use, or is invited to
+  toConfirm: {}, // the owner's cars with entries waiting, by car
   msg: null,
   busy: null,
   sellMove: false, // the offer goes to another account of the same owner
@@ -140,6 +143,9 @@ function errorText(e) {
   if (/cartrace_not_enabled/.test(m)) return tx.notEnabled;
   if (/rate_limited/.test(m)) return tx.tooMany;
   if (/daily_limit/.test(m)) return tx.dayLimit;
+  if (/too_many_people/.test(m)) return tx.tooManyPeople;
+  if (/too_many_waiting/.test(m)) return tx.tooManyWaiting;
+  if (/not_allowed_here/.test(m)) return tx.noLongerUses;
   if (/account_service_unavailable|upstream|storage_unavailable/.test(m)) return tx.tryLater;
   return tx.failed(m.slice(0, 160));
 }
@@ -228,9 +234,10 @@ async function resumeWork() {
   const w = await device.takeWork(st.account);
   if (!w || !w.view) return;
   if (w.tokenId) {
-    if (!st.cars.some((c) => String(c.tokenId) === w.tokenId)) return; // no longer this account's
-    await openCar(w.tokenId);
-    if (!st.car || String(st.car.tokenId) !== w.tokenId || (w.view === "entry" && !st.car.key)) return;
+    const used = w.view === "entry" && st.uses.some((u) => u.tokenId === w.tokenId && u.status === "active");
+    if (!used && !st.cars.some((c) => String(c.tokenId) === w.tokenId)) return; // no longer this account's
+    await (used ? openUse : openCar)(w.tokenId);
+    if (!st.car || String(st.car.tokenId) !== w.tokenId || (w.view === "entry" && !st.car.key && !st.car.use)) return;
   }
   if (w.drafts && w.drafts[w.view]) st.drafts[w.view] = w.drafts[w.view];
   if (w.view === "entry") st.photos = (w.photos || []).map((p) => ({ ...p, url: URL.createObjectURL(new Blob([p.bytes], { type: "image/jpeg" })) }));
@@ -244,7 +251,7 @@ async function signOut() {
   try { await api("/api/session/end", {}); } catch { /* already out */ }
   await device.forget();
   try { await caches.delete(FILE_CACHE); } catch { /* none */ }
-  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, connected: false, drafts: {}, cars: [], car: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
+  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, connected: false, drafts: {}, cars: [], car: null, uses: [], toConfirm: {}, seenBlock: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
   render();
 }
 
@@ -377,7 +384,8 @@ async function carLogs(tokenId) {
   return out;
 }
 
-async function readCar(tokenId, full) {
+/** A car as its files tell it; `holder` is whose car it is (this account's, unless it only uses it). */
+async function readCar(tokenId, full, holder = st.account) {
   const v = vehicles();
   const [vehicle, status, rawRef] = await Promise.all([v.vehicleOf(tokenId), v.statusOf(tokenId), v.getDataForTokenId(tokenId, RECORD_KEY)]);
   const ref = rawRef && rawRef !== "0x" ? toUtf8String(rawRef) : "";
@@ -425,13 +433,14 @@ async function readCar(tokenId, full) {
       }
     }
     // A receipt or a move is one version alone: the later ones repeat its date.
-    let received = null, moved = null;
+    let received = null, moved = null, access = null;
     for (const { l, details: d } of versions) {
       if (!d) continue;
       const after = (when) => when && (!d.offeredTo || when > (d.offeredAt || ""));
-      if (l.name === "VehicleRecordUpdated") versionKind[l.blockNumber] = after(d.moved) && d.moved !== moved ? "moved" : after(d.received) && d.received !== received ? "received" : d.offeredTo ? "offered" : "updated";
+      if (l.name === "VehicleRecordUpdated") versionKind[l.blockNumber] = after(d.moved) && d.moved !== moved ? "moved" : after(d.received) && d.received !== received ? "received" : d.offeredTo ? "offered" : d.access && d.access !== access ? "access" : "updated";
       if (d.moved) moved = d.moved;
       if (d.received) received = d.received;
+      if (d.access) access = d.access;
     }
   }
   // The details' later versions, each at the time it was sealed (the block's time).
@@ -444,7 +453,7 @@ async function readCar(tokenId, full) {
     // The entries' files a few at a time (each is downloaded once per device, then read from its copy).
     car.entries = await pool(logs.filter((x) => x.name === "EntryLogged"), 4, async (l) => {
       const e = { blockNumber: l.blockNumber, holder: getAddress(l.args.holder), kmCommitment: l.args.kmCommitment, data: null, sealOk: false };
-      e.previous = e.holder !== st.account && !((car.details && car.details.movedFrom) || []).includes(e.holder); // written by an earlier owner, not by this one from another account
+      e.previous = e.holder !== holder && !((car.details && car.details.movedFrom) || []).includes(e.holder); // written by an earlier owner, not by this one from another account
       try {
         const bytes = await fetchFile(toUtf8String(l.args.entryRef), l.args.contentHash);
         car.kids.add(C.parseFile(bytes).kid);
@@ -484,6 +493,7 @@ async function loadCars() {
     const ids = await vehicles().tokenIdsOf(st.account);
     st.cars = await Promise.all(ids.map((tid) => readCar(tid, false)));
     st.offered = await offeredToMe();
+    await loadMine();
     if (!st.myProfile) { try { st.myProfile = await api("/api/profiles/me"); } catch { st.myProfile = null; } }
     st.view = "cars";
     st.busy = null;
@@ -496,6 +506,12 @@ async function refresh() {
   if (st.busy || !["cars", "car"].includes(st.view)) return;
   busy(t().loading);
   try {
+    if (st.view === "car" && st.car.use) {
+      await loadMine();
+      if (st.uses.some((u) => u.tokenId === st.car.tokenId && u.status === "active")) return await openUse(st.car.tokenId);
+      st.msg = { text: t().noLongerUses, cls: "warn" };
+      return await loadCars();
+    }
     const mine = (await vehicles().tokenIdsOf(st.account)).map(String);
     const gone = st.view === "car" ? !mine.includes(String(st.car.tokenId)) : st.cars.some((c) => !mine.includes(String(c.tokenId)));
     if (gone) st.msg = { text: t().carPassed, cls: "ok" };
@@ -515,8 +531,9 @@ async function changedElsewhere() {
   const v = vehicles();
   const mine = (await v.tokenIdsOf(st.account)).map(String).sort().join();
   if (mine !== st.cars.map((c) => String(c.tokenId)).sort().join()) return true;
-  if (st.view === "car" && getAddress(await v.pendingTransferOf(st.car.tokenId)) !== st.car.pending) return true;
+  if (st.view === "car" && !st.car.use && getAddress(await v.pendingTransferOf(st.car.tokenId)) !== st.car.pending) return true;
   for (const c of st.offered || []) if (getAddress(await v.pendingTransferOf(c.tokenId)) !== st.account) return true;
+  if (peopleMark(await api("/api/people/mine")) !== st.peopleMark) return true;
   const latest = Number(await reader.send("eth_blockNumber", []));
   if (latest <= st.seenBlock) return false;
   if (latest - st.seenBlock > 90000) return true;
@@ -559,11 +576,296 @@ async function openCar(tokenId) {
   if (!st.car || st.car.tokenId !== tokenId) st.statsPeriod = "last12";
   busy(t().loading);
   try {
-    st.car = await readCar(tokenId, true);
+    const car = await readCar(tokenId, true);
+    await loadPeople(car);
+    await loadMine();
+    st.car = car;
     st.view = "car";
     st.busy = null;
     render();
   } catch (e) { say(errorText(e)); }
+}
+
+// ------------------------------------------------------------------ people who use a car (docs/DESIGN.md §5.7)
+
+const toB64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const fromB64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/** What /api/people/mine says, in short: when it changes, the page on screen is read again. */
+const peopleMark = (m) => JSON.stringify([m.uses.map((u) => [u.tokenId, u.scope, u.status, u.card, u.entries.map((e) => [e.id, e.status])]), m.toConfirm, m.accepted]);
+
+/** The cars this account may use or is invited to, and how many entries wait on its own cars. */
+async function loadMine() {
+  let m;
+  try { m = await api("/api/people/mine"); } catch (e) { if (e.status === 401) throw e; st.minePending = true; return; } // the own cars still open
+  st.minePending = false;
+  st.peopleMark = peopleMark(m);
+  st.toConfirm = m.toConfirm;
+  st.uses = await Promise.all(m.uses.map(async (u) => ({ ...u, card: (await P.openCard(fromB64(u.card), st.privateKey, st.keyRecord.publicKey)) || {} })));
+}
+
+/** The highest reading and its date, for the card of who does not see the story. */
+function lastDated(car) {
+  const readings = readingsOf(car);
+  return readings.length ? readings.reduce((a, b) => (b.km > a.km ? b : a)) : null;
+}
+/** The readings a new one is compared with: the sealed entries, or the card's latest one. */
+function readingsOf(car) {
+  if (car.use && !car.key) return Number.isInteger(car.use.card.km) ? [{ km: car.use.card.km, date: car.use.card.kmDate || "" }] : [];
+  const out = (car.entries || []).filter((e) => e.data && e.sealOk && !e.down).map((e) => ({ km: Number(e.data.km), date: e.data.date }));
+  const since = car.details && car.details.since;
+  if (since && Number.isFinite(Number(since.km)) && since.date) out.push({ km: Number(since.km), date: since.date });
+  return out;
+}
+
+/** The owner's side of an open car: who uses it, the entries waiting, and whether the car's key is with the right people. */
+async function loadPeople(car) {
+  let l;
+  try { l = await api("/api/people/list", { tokenId: car.tokenId }); } catch (e) { if (e.status === 401) throw e; car.peopleFailed = true; return; }
+  car.people = l.people;
+  car.waiting = [];
+  const sealed = new Set(car.entries.map((e) => e.data && e.data.pid).filter(Boolean));
+  for (const e of l.entries) {
+    // Sealed already, but the page closed before saying so to the server: said now, never sealed twice.
+    if (sealed.has(e.id)) { api("/api/pending/done", { tokenId: car.tokenId, id: e.id, result: "sealed" }).catch(() => {}); continue; }
+    car.waiting.push({ ...e, ...((await P.openPending(fromB64(e.file), st.privateKey, st.keyRecord.publicKey)) || { entry: null }) });
+  }
+  const day = (e) => (e.entry ? e.entry.date : "9999");
+  car.waiting.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.at < b.at ? -1 : 1));
+  if (!car.key || !car.details) return;
+  if (car.pending === ZERO_ADDRESS) car.access = await P.accessOf(car.wraps, keyHolders(car));
+  // Their card follows the details and the mileage, without asking anything.
+  const card = P.cardOf(car.details, lastDated(car));
+  for (const p of car.people) {
+    const old = await P.openCard(fromB64(p.card), st.privateKey, st.keyRecord.publicKey);
+    if (JSON.stringify(old) !== JSON.stringify(card)) sendPerson(car, p, p.scope).catch(() => {});
+  }
+}
+/** The public keys that hold the car's key: the owner's and those of who sees the story. */
+const keyHolders = (car, people = car.people) => [st.keyRecord.publicKey, ...people.filter((p) => p.scope === "story").map((p) => p.publicKey)];
+async function sendPerson(car, p, scope) {
+  const card = toB64(await P.sealCard(P.cardOf(car.details, lastDated(car)), [p.publicKey, st.keyRecord.publicKey]));
+  return api("/api/people/set", { tokenId: car.tokenId, account: p.account, scope, card });
+}
+
+/**
+ * A new key for the car, for the owner and `people` who see its story: a new version of the details that also carries
+ * (`ring`) the earlier keys when someone else is to read the story. Whoever is left out cannot read what comes next.
+ */
+async function sealAccess(car, people) {
+  busy(t().encrypting);
+  const holders = keyHolders(car, people);
+  const key = C.newCarKey(), kid = nextKid(car);
+  const wraps = [];
+  for (const k of holders) wraps.push(await C.wrapFor(k, key));
+  const { offeredTo, offeredAt, offeredKm, offerKind, ring, ...details } = car.details; // eslint-disable-line no-unused-vars -- an earlier offer's
+  const story = holders.length > 1 ? { ring: Object.fromEntries(Object.entries({ ...car.keyring, [car.kid]: car.key }).map(([k, raw]) => [k, C.b64(raw)])) } : {};
+  const rec = await store(await C.encryptFile(key, kid, { ...details, ...story, access: new Date().toISOString() }, wraps));
+  await send(IV.encodeFunctionData("updateRecord", [car.tokenId, rec.hash, toUtf8Bytes(rec.ref)]));
+}
+/** After someone was taken out on the server: the new key, or a plain warning when it was not confirmed. */
+async function closeAccess(car, people, done) {
+  let msg = { text: done, cls: "ok" };
+  if (car.pending === ZERO_ADDRESS) { try { await sealAccess(car, people); } catch { msg = { text: t().accessNotYet, cls: "warn" }; } }
+  st.review = null;
+  await openCar(car.tokenId);
+  if (st.view === "car" && !st.msg) st.msg = msg;
+  render();
+}
+async function fixAccess() {
+  st.msg = null;
+  try {
+    await sealAccess(st.car, st.car.people);
+    await openCar(st.car.tokenId);
+    if (!st.msg) st.msg = { text: t().accessDone, cls: "ok" };
+    render();
+  } catch (e) { say(errorText(e)); }
+}
+
+/** The person chosen from the search, checked before the review. */
+async function shareCar(form) {
+  const tx = t(), p = st.sellChosen, scope = form.scope.value === "own" ? "own" : "story";
+  if (!p) return say(tx.choosePerson);
+  if (st.car.people.some((x) => getAddress(x.account) === getAddress(p.address))) return say(tx.alreadyUses, "warn");
+  try {
+    busy(tx.loading);
+    const { publicKey } = await api("/api/keys/public", { account: p.address });
+    st.busy = null;
+    st.review = { type: "share", back: "share", values: { person: { account: getAddress(p.address), publicKey, profile: p }, scope, was: null } };
+    st.view = "review";
+    render();
+  } catch (e) { say(e.status === 404 ? tx.personNoKey : errorText(e)); }
+}
+function changeScope(p) {
+  st.msg = null;
+  st.review = { type: "share", back: "car", values: { person: p, scope: p.scope === "story" ? "own" : "story", was: p.scope } };
+  st.view = "review";
+  render();
+}
+async function confirmShare() {
+  const tx = t(), c = st.car, { person, scope, was } = st.review.values;
+  const others = c.people.filter((p) => p.account !== person.account);
+  st.msg = null;
+  try {
+    if (scope === "story") {
+      // The key first: refused in the account's window, nothing has changed.
+      if (!st.review.sealed) { await sealAccess(c, [...others, { ...person, scope }]); st.review.sealed = true; }
+      busy(tx.loading);
+      await sendPerson(c, person, scope);
+    } else {
+      busy(tx.loading);
+      await sendPerson(c, person, scope);
+      if (was === "story") return await closeAccess(c, others, tx.scopeChanged);
+    }
+    doneWith("share");
+    st.view = "car";
+    st.review = null;
+    await openCar(c.tokenId);
+    if (!st.msg) st.msg = { text: was ? tx.scopeChanged : tx.invited(person.profile.tag), cls: "ok" };
+    render();
+  } catch (e) { say(errorText(e)); }
+}
+async function removePerson(p) {
+  const tx = t(), c = st.car;
+  if (!window.confirm(tx.confirmRemovePerson(p.profile.tag))) return;
+  st.msg = null;
+  try {
+    busy(tx.loading);
+    await api("/api/people/remove", { tokenId: c.tokenId, account: p.account });
+    const others = c.people.filter((x) => x.account !== p.account);
+    if (p.scope === "story") return await closeAccess(c, others, tx.personRemoved(p.profile.tag));
+    await openCar(c.tokenId);
+    if (!st.msg) st.msg = { text: tx.personRemoved(p.profile.tag), cls: "ok" };
+    render();
+  } catch (e) { say(errorText(e)); }
+}
+
+/** A waiting entry, with its photos opened and made again on this device, for the owner to seal or refuse. */
+async function reviewWaiting(e) {
+  st.msg = null;
+  try {
+    busy(t().loading);
+    const photos = [];
+    for (const id of e.photos) {
+      const plain = await waitingPhoto(e, id);
+      photos.push(await reencode(new Blob([plain], { type: "image/jpeg" })));
+    }
+    st.busy = null;
+    st.review = { type: "waiting", back: "car", values: e.entry, waiting: e, photos };
+    st.view = "review";
+    render();
+  } catch (err) { say(err.status ? errorText(err) : t().waitingUnreadable); }
+}
+const waitingPhoto = async (e, id) => C.decryptBlob(e.key, e.kid, fromB64((await api("/api/pending/photo/read", { tokenId: st.car.tokenId, id })).data));
+async function confirmWaiting() {
+  const tx = t(), c = st.car, { waiting: e, values, photos } = st.review;
+  st.msg = null;
+  try {
+    await writeEntry(c.tokenId, c.key, c.kid, { ...values, by: { account: e.author, tag: e.profile.tag }, pid: e.id }, photos);
+    // The story says it is sealed: should this answer be lost, the next opening tells the server (loadPeople).
+    await api("/api/pending/done", { tokenId: c.tokenId, id: e.id, result: "sealed" }).catch(() => {});
+    for (const p of photos) URL.revokeObjectURL(p.url);
+    st.view = "car";
+    st.review = null;
+    await openCar(c.tokenId);
+    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" };
+    render();
+  } catch (err) { say(errorText(err)); }
+}
+async function refuseWaiting(e) {
+  const tx = t(), c = st.car;
+  if (!window.confirm(tx.confirmRefuse)) return;
+  st.msg = null;
+  try {
+    busy(tx.loading);
+    await api("/api/pending/done", { tokenId: c.tokenId, id: e.id, result: "refused" });
+    st.view = "car";
+    st.review = null;
+    await openCar(c.tokenId);
+    if (!st.msg) st.msg = { text: tx.refused, cls: "ok" };
+    render();
+  } catch (err) { say(errorText(err)); }
+}
+
+/** Another owner's car, for who uses it: its story when they were given it, otherwise its card; and their own entries. */
+async function openUse(tokenId) {
+  if (!st.car || st.car.tokenId !== tokenId) st.statsPeriod = "last12";
+  busy(t().loading);
+  try {
+    await loadMine();
+    const u = st.uses.find((x) => x.tokenId === tokenId && x.status === "active");
+    if (!u) { st.msg = { text: t().noLongerUses, cls: "warn" }; return await loadCars(); }
+    let car = null;
+    if (u.scope === "story") { car = await readCar(tokenId, true, u.owner); if (!car.key || !car.details) car = null; }
+    if (!car) car = { tokenId, details: null, key: null, entries: [], updates: [], keyring: {}, pending: ZERO_ADDRESS, storyMissing: u.scope === "story" };
+    car.use = u;
+    const sealed = new Set(car.entries.map((e) => e.data && e.data.pid).filter(Boolean));
+    car.mine = (await Promise.all(u.entries.map(async (e) => ({ ...e, ...((await P.openPending(fromB64(e.file), st.privateKey, st.keyRecord.publicKey)) || { entry: null }) }))))
+      .filter((e) => !(car.key && (e.status === "sealed" || sealed.has(e.id)))).reverse(); // sealed ones are in the story
+    st.car = car;
+    st.view = "car";
+    st.busy = null;
+    render();
+  } catch (e) { say(errorText(e)); }
+}
+async function answerInvite(yes) {
+  const tx = t(), u = st.invite;
+  if (!yes && !window.confirm(tx.confirmDecline)) return;
+  st.msg = null;
+  try {
+    busy(tx.loading);
+    if (yes) await api("/api/people/accept", { tokenId: u.tokenId });
+    else await api("/api/people/remove", { tokenId: u.tokenId, account: st.account });
+    st.invite = null;
+    if (yes) await openUse(u.tokenId); else { st.view = "cars"; await loadCars(); }
+    if (!st.msg) st.msg = { text: yes ? tx.inviteAccepted : tx.inviteDeclined, cls: "ok" };
+    render();
+  } catch (e) { say(e.status === 404 ? tx.noLongerUses : errorText(e)); }
+}
+async function leaveCar() {
+  const tx = t();
+  if (!window.confirm(tx.confirmLeave)) return;
+  st.msg = null;
+  try {
+    busy(tx.loading);
+    await api("/api/people/remove", { tokenId: st.car.tokenId, account: st.account });
+    st.view = "cars";
+    await loadCars();
+    if (!st.msg) st.msg = { text: tx.left, cls: "ok" };
+    render();
+  } catch (e) { say(errorText(e)); }
+}
+/** Sends an entry to the car's owner: encrypted for them and for this account, never in the public archive from here. */
+async function sendToOwner() {
+  const tx = t(), u = st.car.use;
+  st.msg = null;
+  try {
+    busy(tx.encrypting);
+    if (!u.ownerKey) throw new Error("owner key");
+    const s = await P.sealPending(st.review.values, [u.ownerKey, st.keyRecord.publicKey]);
+    const ids = [];
+    for (const p of st.photos || []) ids.push((await api("/api/pending/photo", { tokenId: u.tokenId, data: toB64(await C.encryptBlob(s.key, s.kid, p.bytes)) })).id);
+    busy(tx.sending);
+    await api("/api/pending/add", { tokenId: u.tokenId, file: toB64(s.file), photos: ids });
+    for (const p of st.photos || []) URL.revokeObjectURL(p.url);
+    st.photos = [];
+    doneWith("entry");
+    st.view = "car";
+    st.review = null;
+    await openUse(u.tokenId);
+    if (!st.msg) st.msg = { text: tx.sentToOwner(u.ownerProfile.tag), cls: "ok" };
+    render();
+  } catch (e) { say(errorText(e)); }
+}
+async function withdrawEntry(e) {
+  const tx = t(), tokenId = st.car.tokenId;
+  if (e.status === "pending" && !window.confirm(tx.confirmWithdraw)) return;
+  st.msg = null;
+  try {
+    busy(tx.loading);
+    await api("/api/pending/withdraw", { tokenId, id: e.id }).catch((err) => { if (err.status !== 404) throw err; }); // decided meanwhile: the page shows how
+    await openUse(tokenId);
+  } catch (err) { say(errorText(err)); }
 }
 
 // ------------------------------------------------------------------ writing
@@ -571,9 +873,7 @@ async function openCar(tokenId) {
 /** Stores an encrypted file: { ref, hash }. */
 async function store(bytes, purpose = "data") {
   busy(t().storing);
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  const r = await api("/api/files", { purpose, data: btoa(s) });
+  const r = await api("/api/files", { purpose, data: toB64(bytes) });
   if (r.keccak256 !== C.fileHash(bytes)) throw new Error("fingerprint");
   return { ref: r.uri, hash: r.keccak256 };
 }
@@ -727,7 +1027,7 @@ async function confirmSell() {
     const keys = [await C.wrapFor(st.keyRecord.publicKey, key), await C.wrapFor(publicKey, key)];
     // The latest reading goes with the offer: the buyer starts from it even without the entries.
     const offeredKm = lastReading(c);
-    const { offerKind, ring, ...current } = c.details; // eslint-disable-line no-unused-vars -- an earlier offer's, cancelled
+    const { offerKind, ring, access, ...current } = c.details; // eslint-disable-line no-unused-vars -- an earlier offer's, cancelled; who used the car
     if (current.movedFrom) current.movedFrom = current.movedFrom.filter((a) => a !== st.account);
     const story = withEntries ? { ring: Object.fromEntries(Object.entries({ ...c.keyring, [c.kid]: c.key }).map(([k, raw]) => [k, C.b64(raw)])) } : {};
     const moving = move ? { offerKind: "move", movedFrom: [...(current.movedFrom || []), st.account] } : {};
@@ -809,7 +1109,7 @@ async function receiveCar(form) {
     // Accepted once: if the details then fail (a refusal, the line), trying again writes only them.
     if (!c.accepted) { await send(IV.encodeFunctionData("acceptTransfer", [c.tokenId])); c.accepted = true; }
     busy(tx.encrypting);
-    const { offeredTo, offeredAt, offeredKm, offerKind, ring, moved, movedFrom, ...kept } = d; // eslint-disable-line no-unused-vars
+    const { offeredTo, offeredAt, offeredKm, offerKind, ring, access, moved, movedFrom, ...kept } = d; // eslint-disable-line no-unused-vars
     const now = new Date().toISOString();
     const came = move ? { moved: now, movedFrom } : { since: { how: "used", date, km }, received: now };
     // A new key, for the new owner alone: whoever offered the car keeps the keys of what was written before (they
@@ -922,6 +1222,7 @@ function addEntry(form) {
 
 async function confirmEntry() {
   const tx = t();
+  if (st.car.use) return sendToOwner();
   st.msg = null;
   try {
     await writeEntry(st.car.tokenId, st.car.key, st.car.kid, st.review.values, st.photos || []);
@@ -1006,13 +1307,118 @@ function viewCars() {
       ? h("ul", { class: "cars" }, st.cars.map((c) => h("li", {}, h("button", { type: "button", class: "car", onclick: () => openCar(c.tokenId) },
           h("span", { class: "car-name" }, carName(c)),
           h("span", { class: "car-sub" }, c.details ? [c.details.year, c.details.plate].filter(Boolean).join(" · ") : ""),
-          statusTag(c)))))
+          h("span", { class: "tags" }, statusTag(c), st.toConfirm[c.tokenId] ? h("span", { class: "tag warn" }, tx.waitingCount(st.toConfirm[c.tokenId])) : null)))))
       : h("p", { class: "empty" }, tx.noCars),
     (st.offered || []).length ? h("div", { class: "offered" }, h("h3", {}, tx.offeredToYou),
       h("ul", { class: "cars" }, st.offered.map((c) => h("li", {}, h("button", { type: "button", class: "car offer", onclick: () => openReceive(c.tokenId) },
         h("span", { class: "car-name" }, carName(c)), h("span", { class: "car-sub" }, tx.offeredHint), statusTag(c)))))) : null,
+    viewUses(),
     st.myProfile ? h("div", { class: "my-name" }, h("span", { class: "dim small" }, tx.yourName), profileChip(st.myProfile, h("small", {}, tx.yourNameHint))) : null);
 }
+
+const useName = (u) => [u.card.make, u.card.model, u.card.trim].filter(Boolean).join(" ") || t().aCar;
+/** In the list: the invitations to answer, then the cars used, apart from one's own. */
+function viewUses() {
+  const tx = t();
+  const invites = st.uses.filter((u) => u.status === "invited"), active = st.uses.filter((u) => u.status === "active");
+  const one = (u, cls, onclick, sub) => h("li", {}, h("button", { type: "button", class: "car" + cls, onclick },
+    h("span", { class: "car-name" }, useName(u)), h("span", { class: "car-sub" }, [u.card.plate, tx.carOf(u.ownerProfile.tag)].filter(Boolean).join(" · ")), sub));
+  return [
+    invites.length ? h("div", { class: "offered" }, h("h3", {}, tx.invites), h("ul", { class: "cars" }, invites.map((u) => one(u, " offer", () => { st.msg = null; st.invite = u; st.view = "invite"; render(); }, h("span", { class: "tag" }, tx.inviteHint))))) : null,
+    active.length ? h("div", { class: "offered used" }, h("h3", {}, tx.carsYouUse), h("ul", { class: "cars" }, active.map((u) => { const n = u.entries.filter((e) => e.status === "pending").length; return one(u, "", () => { st.msg = null; openUse(u.tokenId); }, n ? h("span", { class: "tag warn" }, tx.yoursWaiting(n)) : null); }))) : null,
+    st.minePending ? h("p", { class: "dim small" }, tx.usesUnavailable) : null];
+}
+
+function viewInvite() {
+  const tx = t(), u = st.invite;
+  if (!u) return viewCars();
+  return h("section", { class: "panel review" }, h("h2", {}, tx.inviteTitle),
+    h("p", {}, h("b", {}, useName(u)), u.card.plate ? ` · ${u.card.plate}` : ""),
+    h("p", { class: "dim small" }, tx.owner), h("div", { class: "chosen" }, profileChip(u.ownerProfile, h("small", { class: "mono" }, u.owner))),
+    h("p", {}, u.scope === "story" ? tx.inviteStory : tx.inviteOwn), h("p", { class: "dim" }, tx.inviteCannot),
+    h("div", { class: "actions" }, btn(tx.accept, () => answerInvite(true), "primary"), btn(tx.decline, () => answerInvite(false), "ghost")),
+    btn(tx.back, () => { st.msg = null; st.invite = null; st.view = "cars"; render(); }, "link"));
+}
+
+/** A waiting entry's values in a few lines, and its photos (opened by loadPhotos). */
+function entryLines(e) {
+  const tx = t(), v = e.entry;
+  if (!v) return h("p", { class: "warn small" }, tx.waitingUnreadable);
+  return [h("div", { class: "entry-head" }, h("b", {}, tx.kinds[v.kind]), h("span", { class: "dim" }, fmtDate(v.date))),
+    h("div", { class: "entry-km" }, tx.lastKm(v.km)),
+    v.costCents !== undefined || v.litres !== undefined ? h("div", { class: "dim small" }, [v.costCents !== undefined ? tx.money(v.costCents) : null, v.litres !== undefined ? `${tx.num(v.litres, 2)} l` : null].filter(Boolean).join(" · ")) : null,
+    v.note ? h("p", { class: "note" }, v.note) : null,
+    e.photos.length ? h("div", { class: "thumbs" }, e.photos.map((id) => h("img", { alt: "", class: "thumb", "data-waiting": id, "data-entry": e.id, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null];
+}
+
+/** On the owner's page of a car: the key to renew, the entries to confirm, who uses it. */
+function viewPeople(c) {
+  const tx = t();
+  if (c.peopleFailed) return h("p", { class: "dim small" }, tx.peopleUnavailable);
+  if (!c.people || !c.key || !c.details) return null;
+  const offered = c.pending !== ZERO_ADDRESS;
+  return [
+    c.access && (c.access.extra || c.access.missing) ? h("div", { class: "pending" }, h("p", {}, c.access.extra ? tx.accessExtra : tx.accessMissing), btn(tx.accessFix, fixAccess, "ghost small")) : null,
+    c.waiting.length ? h("section", { class: "waiting" }, h("h3", {}, tx.waitingTitle(c.waiting.length)),
+      h("ul", { class: "entries" }, c.waiting.map((e) => h("li", {}, h("span", { class: "tag" }, tx.addedBy(e.profile.tag)), entryLines(e),
+        h("div", { class: "row-actions" }, e.entry ? btn(tx.checkIt, () => reviewWaiting(e), "primary small") : null, btn(tx.refuse, () => refuseWaiting(e), "ghost small")))))) : null,
+    c.people.length ? h("section", { class: "users" }, h("h3", {}, tx.peopleTitle),
+      h("ul", { class: "people" }, c.people.map((p) => h("li", { class: "person-row" }, profileChip(p.profile, h("small", {}, [p.scope === "story" ? tx.scopeStory : tx.scopeOwn, p.status === "invited" ? tx.notAccepted : null].filter(Boolean).join(" · "))),
+        h("div", { class: "row-actions" }, offered ? null : btn(p.scope === "story" ? tx.toOwn : tx.toStory, () => changeScope(p), "link small"), btn(tx.removePerson, () => removePerson(p), "link small")))))) : null];
+}
+
+function viewShare() {
+  const tx = t();
+  const results = st.sellResults || [], today = st.sellChosen;
+  return h("section", { class: "panel" }, h("h2", {}, tx.shareTitle), h("p", { class: "dim" }, carName(st.car)), h("p", { class: "dim" }, tx.shareLead),
+    form(searchBuyer, h("label", {}, tx.searchPerson, h("div", { class: "search" }, h("input", { type: "search", name: "q", placeholder: tx.searchPlaceholder, autocapitalize: "none", spellcheck: "false", required: true }), h("button", { type: "submit", class: "small", disabled: st.busy ? true : null }, tx.search)), h("span", { class: "hint" }, tx.searchPersonHint))),
+    results.length ? h("ul", { class: "people" }, results.map((p) => h("li", {},
+      h("button", { type: "button", class: "person" + (today && today.address === p.address ? " chosen" : ""), disabled: p.canReceive ? null : true, onclick: () => { st.sellChosen = p; st.msg = null; render(); } },
+        profileChip(p, h("small", {}, p.you ? tx.thisIsYou : p.canReceive ? tx.hasLogbook : tx.cannotReceive)))))) : null,
+    form(shareCar,
+      h("fieldset", { class: "choice" }, h("legend", {}, tx.whatTheySee),
+        h("label", { class: "radio" }, h("input", { type: "radio", name: "scope", value: "story", checked: true }), h("span", {}, h("b", {}, tx.scopeStory), h("small", {}, tx.scopeStoryHint))),
+        h("label", { class: "radio" }, h("input", { type: "radio", name: "scope", value: "own" }), h("span", {}, h("b", {}, tx.scopeOwn), h("small", {}, tx.scopeOwnHint)))),
+      h("button", { type: "submit", class: "primary", disabled: st.busy || !st.sellChosen ? true : null }, st.sellChosen ? tx.reviewShareTo(st.sellChosen.tag) : tx.choosePersonFirst)),
+    btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
+}
+
+function viewReviewShare(r) {
+  const tx = t(), { person, scope, was } = r.values;
+  const confirms = scope === "story" || was === "story" ? 1 : 0;
+  return h("section", { class: "panel review" }, h("h2", {}, was ? tx.reviewScopeTitle : tx.reviewShareTitle), h("p", { class: "dim" }, carName(st.car)),
+    h("div", { class: "chosen" }, profileChip(person.profile, h("small", { class: "mono" }, person.account))),
+    h("dl", { class: "details" }, h("dt", {}, tx.whatTheySee), h("dd", {}, scope === "story" ? tx.scopeStory : tx.scopeOwn)),
+    h("p", { class: scope === "story" ? "forever" : "dim" }, scope === "story" ? tx.shareStoryNote : was ? tx.scopeToOwnNote : tx.shareOwnNote),
+    h("p", { class: "dim" }, tx.shareRules),
+    confirms ? [h("h3", { class: "sub" }, tx.reviewPublic), h("p", { class: "dim" }, tx.publicDetails)] : null,
+    h("p", { class: "dim small" }, confirms ? tx.reviewConfirms(1) : tx.noConfirms),
+    h("div", { class: "actions" }, btn(was ? tx.confirmScope : tx.shareIt, confirmShare, "primary"), btn(was ? tx.back : tx.edit, () => { st.msg = null; st.view = r.back; render(); }, "ghost")));
+}
+
+/** On the page of a car one uses: whose it is, one's own entries with their state, and leaving. */
+function viewMine(c) {
+  const tx = t(), u = c.use;
+  const tag = { pending: ["warn", tx.statePending], sealed: ["ok", tx.stateSealed], refused: ["off", tx.stateRefused] };
+  return h("section", { class: "waiting" },
+    h("div", { class: "row" }, h("h3", {}, c.key ? tx.mineWaiting : tx.mineTitle), btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small")),
+    c.mine.length ? h("ul", { class: "entries" }, c.mine.map((e) => h("li", {}, h("span", { class: "tag " + tag[e.status][0] }, tag[e.status][1]), entryLines(e),
+      e.status === "sealed" ? null : h("div", { class: "row-actions" }, btn(e.status === "pending" ? tx.withdraw : tx.clearIt, () => withdrawEntry(e), "ghost small")))))
+      : h("p", { class: "empty" }, c.key ? tx.mineNoneWaiting : tx.mineNone(u.ownerProfile.tag)));
+}
+/** The car of who sees only their own entries (or whose story is not ready). */
+function viewUse() {
+  const tx = t(), c = st.car, d = c.use.card;
+  const rows = [[tx.plate.replace(/ \(.*\)$/, ""), d.plate], [tx.latestKm, Number.isInteger(d.km) ? tx.lastKm(d.km) : ""]].filter((r) => r[1]);
+  return h("section", {}, useHead(c, useName(c.use)),
+    c.storyMissing ? h("p", { class: "warn small" }, tx.storyMissing) : null,
+    rows.length ? h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])) : null,
+    viewMine(c), btn(tx.leave, leaveCar, "link"));
+}
+const useHead = (c, name) => [
+  h("div", { class: "row" }, btn("← " + t().backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"), btn(t().refresh, () => { st.msg = null; refresh(); }, "ghost small")),
+  h("div", { class: "row" }, h("h2", {}, name), h("span", { class: "tag" }, t().carOf(c.use.ownerProfile.tag))),
+  h("p", { class: "dim small" }, t().useLead(c.use.ownerProfile.tag))];
 
 /**
  * How the car came to its owner (details.since): new (0 km at the registration) or used (the purchase's date and
@@ -1075,8 +1481,9 @@ function viewAdd() {
 function viewCar() {
   const tx = t();
   const c = st.car;
+  if (c.use && !c.key) return viewUse();
   const d = c.details || {};
-  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year], [tx.sinceTitle, sinceText(d.since)]].filter((r) => r[1]);
+  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year], [c.use ? tx.sinceTitleOther : tx.sinceTitle, sinceText(d.since)]].filter((r) => r[1]);
   // The registration, from the car's details (not a sealed entry), at its place in the story.
   // Entries of an earlier owner that were not handed over: one line, not one unreadable box each.
   const hidden = c.entries.filter((e) => !e.data && e.previous);
@@ -1090,22 +1497,25 @@ function viewCar() {
   const day = (e) => (e.data && e.data.date) || "9999-12-31";
   story.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : (a.blockNumber || 0) - (b.blockNumber || 0)));
   return h("section", {},
-    h("div", { class: "row" }, btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"), btn(tx.refresh, () => { st.msg = null; refresh(); }, "ghost small")),
-    h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c)),
+    c.use ? useHead(c, carName(c)) : [
+      h("div", { class: "row" }, btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"), btn(tx.refresh, () => { st.msg = null; refresh(); }, "ghost small")),
+      h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c))],
     c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])),
-    c.key && c.details ? h("div", { class: "car-actions" },
+    c.key && c.details && !c.use ? h("div", { class: "car-actions" },
       btn(tx.editDetails, () => { st.msg = null; st.view = "editCar"; render(); }, "link"),
       c.pending === ZERO_ADDRESS ? btn(tx.sell, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.sellMove = false; delete st.drafts.sell; st.view = "sell"; render(); }, "link") : null,
-      c.pending === ZERO_ADDRESS ? btn(tx.move, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.sellMove = true; delete st.drafts.sell; st.view = "sell"; render(); }, "link") : null) : null,
-    c.pending !== ZERO_ADDRESS ? h("div", { class: "pending" }, h("p", {}, tx.offerPending(c.pending)), btn(tx.cancelOffer, cancelOffer, "ghost small")) : null,
+      c.pending === ZERO_ADDRESS ? btn(tx.move, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.sellMove = true; delete st.drafts.sell; st.view = "sell"; render(); }, "link") : null,
+      c.pending === ZERO_ADDRESS && c.people ? btn(tx.share, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; delete st.drafts.share; st.view = "share"; render(); }, "link") : null) : null,
+    c.use ? viewMine(c) : viewPeople(c),
+    c.pending !== ZERO_ADDRESS && !c.use ? h("div", { class: "pending" }, h("p", {}, tx.offerPending(c.pending)), btn(tx.cancelOffer, cancelOffer, "ghost small")) : null,
     c.key ? viewStats(c) : null,
-    h("div", { class: "row" }, h("h3", {}, tx.story), c.key ? btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small") : null),
+    h("div", { class: "row" }, h("h3", {}, tx.story), c.key && !c.use ? btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small") : null),
     story.length
       ? h("ul", { class: "entries" }, story.slice().reverse().map((e) => h("li", { class: e.registration || e.purchase ? "registration" : null },
           e.update
-            ? [h("div", { class: "entry-head" }, h("b", {}, { offered: tx.versionOffered, received: tx.versionReceived, moved: tx.versionMoved }[e.kind] || tx.detailsUpdated), h("span", { class: "dim" }, fmtDate(e.data.date))),
+            ? [h("div", { class: "entry-head" }, h("b", {}, { offered: tx.versionOffered, received: tx.versionReceived, moved: tx.versionMoved, access: tx.versionAccess }[e.kind] || tx.detailsUpdated), h("span", { class: "dim" }, fmtDate(e.data.date))),
                handover && e.kind === "received" && e.data.date === d.since.date ? h("div", { class: "entry-km" }, tx.lastKm(Number(d.since.km))) : null,
-               h("p", { class: "dim small" }, { offered: tx.versionOfferedNote, received: tx.versionReceivedNote, moved: tx.versionMovedNote }[e.kind] || tx.detailsUpdatedNote)]
+               h("p", { class: "dim small" }, { offered: tx.versionOfferedNote, received: tx.versionReceivedNote, moved: tx.versionMovedNote, access: tx.versionAccessNote }[e.kind] || tx.detailsUpdatedNote)]
             : e.registration
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.registration), h("span", { class: "dim" }, fmtDate(e.data.date))),
                d.since && d.since.how === "new" ? h("div", { class: "entry-km" }, tx.lastKm(0), " · ", tx.sinceNew) : null,
@@ -1116,7 +1526,7 @@ function viewCar() {
             : e.previousGroup
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.previousHidden(e.count)), h("span", { class: "dim" }, "")), h("p", { class: "dim small" }, tx.previousHiddenNote)]
             : e.data
-            ? [e.previous ? h("span", { class: "tag" }, tx.previousOwner) : null,h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
+            ? [e.previous ? h("span", { class: "tag" }, tx.previousOwner) : null, e.data.by && typeof e.data.by.tag === "string" ? h("span", { class: "tag by" }, tx.addedBy(e.data.by.tag)) : null, h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
                h("div", { class: "entry-km" }, tx.lastKm(Number(e.data.km)), " ", e.sealOk ? h("span", { class: "seal ok", title: tx.kmOk }, "✓ " + tx.kmOk) : h("span", { class: "seal bad" }, tx.kmBad)),
                e.data.kind === "start" ? h("p", { class: "dim small" }, tx.startNote) : null,
                e.down ? h("p", { class: "warn small" }, tx.kmDown(e.down, Number(e.data.km))) : null,
@@ -1125,7 +1535,8 @@ function viewCar() {
                e.data.note ? h("p", { class: "note" }, e.data.note) : null,
                Array.isArray(e.data.photos) && e.data.photos.length ? h("div", { class: "thumbs" }, e.data.photos.map((p) => h("img", { alt: "", class: "thumb", "data-ref": p.ref, "data-hash": p.hash, "data-kid": e.kid || c.kid, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null]
             : h("span", { class: "dim" }, tx.unreadable))))
-      : h("p", { class: "empty" }, tx.noEntries));
+      : h("p", { class: "empty" }, tx.noEntries),
+    c.use ? btn(tx.leave, leaveCar, "link") : null);
 }
 
 /** What will be sealed, before the account is asked: every value, what stays encrypted, what becomes public. */
@@ -1136,25 +1547,32 @@ function viewReview() {
   const v = r.values;
   if (r.type === "details") return viewReviewDetails(r);
   if (r.type === "sell") return viewReviewSell(r);
+  if (r.type === "share") return viewReviewShare(r);
+  const waiting = r.type === "waiting", toOwner = r.type === "entry" && st.car.use; // confirmed by the owner, or sent to them
+  const above = waiting || toOwner ? P.readingAbove(readingsOf(st.car), v) : null;
+  const photos = waiting ? r.photos : r.type === "entry" ? st.photos || [] : [];
   const rows = r.type === "car"
     ? [[tx.vin.replace(/ \(.*\)$/, ""), v.vin], [tx.make, v.make], [tx.model, v.model], [tx.trim.replace(/ \(.*\)$/, ""), v.trim], [tx.registered, fmtDate(v.registered)], [tx.plate.replace(/ \(.*\)$/, ""), v.plate], [tx.sinceTitle, sinceText(v.since)], [tx.startKm, tx.lastKm(v.km)]]
     : [[tx.kind, tx.kinds[v.kind] || v.kind], [tx.date, fmtDate(v.date)], [tx.km, tx.lastKm(v.km)], [tx.cost.replace(/ \(.*\)$/, ""), v.costCents !== undefined ? tx.money(v.costCents) : ""], [tx.litres.replace(/ \(.*\)$/, ""), v.litres !== undefined ? tx.num(v.litres, 2) : ""], [tx.note.replace(/ \(.*\)$/, ""), v.note]];
   return h("section", { class: "panel review" },
-    h("h2", {}, r.type === "car" ? tx.reviewCarTitle : tx.reviewEntryTitle),
-    r.type === "car" ? null : h("p", { class: "dim" }, carName(st.car)),
-    h("p", { class: "forever" }, tx.reviewForever),
+    h("h2", {}, r.type === "car" ? tx.reviewCarTitle : toOwner ? tx.reviewSendTitle : tx.reviewEntryTitle),
+    r.type === "car" ? null : h("p", { class: "dim" }, st.car.use ? useName(st.car.use) : carName(st.car)),
+    waiting ? h("p", {}, tx.addedBy(r.waiting.profile.tag)) : null,
+    h("p", { class: "forever" }, toOwner ? tx.reviewSendNote(st.car.use.ownerProfile.tag) : tx.reviewForever),
+    above !== null ? h("p", { class: "warn" }, tx.kmAbove(above)) : null,
     r.vinWarning ? h("p", { class: "warn" }, tx.vinCheck) : null,
     r.duplicate ? h("p", { class: "warn" }, tx.alreadyInLogbook) : null,
     r.certified ? h("p", { class: "msg err" }, tx.alreadyCertified) : null,
-    h("h3", { class: "sub" }, tx.reviewPrivate),
+    h("h3", { class: "sub" }, toOwner ? tx.reviewPrivateSend : waiting || (r.type === "entry" && (st.car.people || []).some((p) => p.scope === "story")) ? tx.reviewPrivateShared : tx.reviewPrivate),
     h("dl", { class: "details" }, rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => [h("dt", {}, k), dd(val)])),
-    r.type === "entry" && (st.photos || []).length ? h("div", { class: "thumbs" }, st.photos.map((p) => h("img", { src: p.url, alt: "", class: "thumb" }))) : null,
-    h("h3", { class: "sub" }, tx.reviewPublic),
-    h("p", { class: "dim" }, r.type === "car" ? tx.publicCar : tx.publicEntry),
-    h("p", { class: "dim small" }, tx.reviewConfirms(r.type === "car" ? 2 : 1)),
+    photos.length ? h("div", { class: "thumbs" }, photos.map((p) => h("img", { src: p.url, alt: "", class: "thumb" }))) : null,
+    toOwner ? null : [h("h3", { class: "sub" }, tx.reviewPublic),
+      h("p", { class: "dim" }, r.type === "car" ? tx.publicCar : tx.publicEntry),
+      h("p", { class: "dim small" }, tx.reviewConfirms(r.type === "car" ? 2 : 1))],
     h("div", { class: "actions" },
-      r.certified ? null : btn(tx.sealIt, r.type === "car" ? confirmCar : confirmEntry, "primary"),
-      btn(tx.edit, () => { st.msg = null; st.view = r.back; render(); }, "ghost")));
+      r.certified ? null : btn(toOwner ? tx.sendIt : tx.sealIt, r.type === "car" ? confirmCar : waiting ? confirmWaiting : confirmEntry, "primary"),
+      waiting ? btn(tx.refuse, () => refuseWaiting(r.waiting), "ghost") : null,
+      btn(waiting ? tx.back : tx.edit, () => { st.msg = null; st.view = r.back; render(); }, "ghost")));
 }
 
 function viewReviewDetails(r) {
@@ -1188,6 +1606,8 @@ function viewReviewSell(r) {
     h("p", { class: "dim small" }, v.move ? tx.moveTo : tx.buyer),
     h("div", { class: "chosen" }, profileChip(v.profile, h("small", { class: "mono" }, v.buyer))),
     v.move ? null : h("dl", { class: "details" }, h("dt", {}, tx.withEntriesLabel), h("dd", {}, v.withEntries ? tx.withEntriesYes : tx.withEntriesNo)),
+    (st.car.waiting || []).length ? h("p", { class: "warn" }, tx.saleWaiting(st.car.waiting.length)) : null,
+    (st.car.people || []).length ? h("p", { class: "warn" }, v.move ? tx.movePeople : tx.salePeople) : null,
     h("p", { class: "dim" }, v.move ? tx.moveNote : v.withEntries ? tx.sellWithEntriesNote : tx.sellWithoutEntriesNote),
     h("h3", { class: "sub" }, tx.reviewPublic),
     h("p", { class: "dim" }, tx.publicSell),
@@ -1276,6 +1696,16 @@ async function loadPhotos() {
   };
   // Three at a time: quicker than one by one, without flooding a phone's connection.
   await pool(imgs, 3, one);
+  // The photos of the entries waiting: from the server, each with its entry's own key.
+  const entries = [...(car.waiting || []), ...(car.mine || [])];
+  await pool([...document.querySelectorAll("img[data-waiting]")], 3, async (img) => {
+    const id = img.getAttribute("data-waiting"), e = entries.find((x) => x.id === img.getAttribute("data-entry"));
+    try {
+      if (!photoUrls.has(id)) photoUrls.set(id, URL.createObjectURL(new Blob([await waitingPhoto(e, id)], { type: "image/jpeg" })));
+      img.src = photoUrls.get(id);
+      img.classList.add("ready");
+    } catch { img.classList.add("broken"); img.alt = t().photoUnreadable; }
+  });
 }
 
 // ------------------------------------------------------------------ statistics and charts
@@ -1344,7 +1774,7 @@ function chartKinds(byKind) {
     })));
 }
 
-const KINDS = ["fuel", "service", "repair", "tyres", "inspection", "km", "note"];
+const { KINDS } = P;
 
 function viewStats(car) {
   const tx = t();
@@ -1358,10 +1788,10 @@ function viewStats(car) {
   const kind = KINDS.includes(st.statsKind) ? st.statsKind : "all";
   const s = carStats(car.entries, { period, kind, registered, since });
   const tiles = [
-    s.kmDriven > 0 ? [tx.num(s.kmDriven), s.origin ? tx.kmDrivenOwned : tx.kmDriven] : null,
+    s.kmDriven > 0 ? [tx.num(s.kmDriven), s.origin ? (st.car.use ? tx.kmDrivenOther : tx.kmDrivenOwned) : tx.kmDriven] : null,
     s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
     s.kmPerYear ? [tx.num(s.kmPerYear), tx.kmPerYear] : null,
-    s.kmPerYearOwned ? [tx.num(s.kmPerYearOwned), tx.kmPerYearOwned] : null,
+    s.kmPerYearOwned ? [tx.num(s.kmPerYearOwned), st.car.use ? tx.kmPerYearOther : tx.kmPerYearOwned] : null,
     s.spentTotal > 0 ? [tx.money(s.spentTotal), tx.spentTotal] : null,
     s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
     s.costPerKm ? [tx.money(s.costPerKm), tx.costPerKm] : null,
@@ -1408,7 +1838,7 @@ function viewEntry() {
   const tx = t();
   const today = new Date().toISOString().slice(0, 10);
   const kinds = KINDS;
-  return h("section", { class: "panel" }, h("h2", {}, tx.newEntry), h("p", { class: "dim" }, carName(st.car)),
+  return h("section", { class: "panel" }, h("h2", {}, tx.newEntry), h("p", { class: "dim" }, st.car.use ? useName(st.car.use) : carName(st.car)),
     form(addEntry,
       h("label", {}, tx.kind, h("select", { name: "kind" }, kinds.map((k) => h("option", { value: k }, tx.kinds[k])))),
       h("div", { class: "grid2" },
@@ -1423,7 +1853,7 @@ function viewEntry() {
         (st.photos || []).length ? h("div", { class: "thumbs" }, st.photos.map((p, i) => h("span", { class: "thumb-wrap" }, h("img", { src: p.url, alt: "", class: "thumb" }), h("button", { type: "button", class: "thumb-x", "aria-label": tx.removePhoto, onclick: () => removePhoto(i) }, "×")))) : null,
         (st.photos || []).length < MAX_PHOTOS ? h("label", { class: "file-btn" }, tx.addPhoto, h("input", { type: "file", accept: "image/*", multiple: true, onchange: (e) => addPhotos(e.target) })) : null,
         h("span", { class: "hint" }, tx.photosHint)),
-      submit(tx.saveEntry)),
+      submit(st.car.use ? tx.checkEntry : tx.saveEntry)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
 }
 
@@ -1457,7 +1887,7 @@ function render() {
   keepDraft();
   document.documentElement.lang = st.lang;
   document.title = tx.title;
-  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview, editCar: viewEditCar, sell: viewSell, receive: viewReceive };
+  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview, editCar: viewEditCar, sell: viewSell, receive: viewReceive, share: viewShare, invite: viewInvite };
   document.getElementById("app").replaceChildren(...[
     h("header", { class: "top" },
       h("a", { class: "brand", href: "/" }, h("span", { class: "logo" }, "Car", h("b", {}, "Trace")), h("span", { class: "dim" }, " · " + tx.brandSub)),
@@ -1481,7 +1911,7 @@ function render() {
   ].filter(Boolean));
   restoreDraft();
   st.shown = st.view;
-  if (st.view === "car" && st.car && st.car.key) loadPhotos();
+  if (st.view === "car" && st.car && (st.car.key || st.car.use)) loadPhotos();
 }
 
 // The phone may close a page left in the background (the ChainIntegrate Account app, the camera opened to take a

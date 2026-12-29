@@ -33,8 +33,15 @@ contracts on a local chain.
 | `GET /api/keys`, `GET /api/keys/history`, `POST /api/keys { record }` | the owner's logbook key (`docs/DESIGN.md` §5.6): the record the owner's device made, with the private key encrypted under the owner's password and recovery code. The server checks its shape, stores it in `<dataDir>/keys/<account>.json` and keeps every version (a new password appends one; a different public key is refused, 409). It cannot open it. **Back these files up**: without them owners need their device's copy |
 | `POST /api/keys/public { account }` | an account's public key, for a workshop or a seller handing it a key |
 | `POST /api/profiles/search { q }` | finding whoever receives a car by name: LUKSO's profile index (`search_profiles`, `profileIndex` in the configuration, default `https://envio.lukso-mainnet.universal.tech/v1/graphql`), asked by this server so a browser talks to CarTrace only. `q`: a name, `@name#abcd` (narrowed by the first 4 characters of the address) or an address. Answers `[{ address, name, tag: "@name#abcd", picture, canReceive, you }]`, `canReceive` when the account has a logbook key; 30 per minute per account; nothing stored |
+| `POST /api/people/list { tokenId }` | the owner: who uses the car, with their public keys, and the entries waiting (`docs/DESIGN.md` §5.7) |
+| `POST /api/people/set { tokenId, account, scope, card }` | the owner invites an account with a logbook key, or changes what it sees: `scope` `"story"` or `"own"`; `card` an encrypted `data` file (4 KB). 4 people per car, 20 invitations or changes a day |
+| `POST /api/people/remove { tokenId, account }` | the owner takes someone out, or someone leaves or declines |
+| `POST /api/people/accept { tokenId }`, `GET /api/people/mine` | the invited account accepts; what an account may use, and how many entries wait on its own cars |
+| `POST /api/pending/photo { tokenId, data }`, `POST /api/pending/photo/read { tokenId, id }` | a photo for an entry, encrypted (3 MB, 60 MB waiting per car); read by the owner and its author |
+| `POST /api/pending/add { tokenId, file, photos }` | an entry for the owner: an encrypted `data` file (16 KB) and at most 3 photos; 50 waiting per car; counts as uploads |
+| `POST /api/pending/withdraw { tokenId, id }`, `POST /api/pending/done { tokenId, id, result }` | the author takes it back; the owner says `"sealed"` or `"refused"`: the photos are deleted |
 | `GET /api/profiles/me` | this account as others find it: `{ address, name, tag, picture }` |
-| `POST /api/rpc { jsonrpc, id, method, params }` | reading the network for the site's pages (the operator page today): ChainIntegrate's node, whose URL and key stay on the server. Reading methods only, one call per request (no batches), logs of one address over at most 100,000 blocks, 120 per minute per IP |
+| `POST /api/rpc { jsonrpc, id, method, params }` | reading the network for the site's pages (the operator page today): ChainIntegrate's node, whose URL and key stay on the server. Reading methods only, one call per request (no batches), logs of one address over at most 100,000 blocks, 300 per minute per IP, apart from the limit of the other requests (60) |
 | `POST /api/files { purpose, data, operator }` | the same for a staff phone, without a session: `operator: { register, key, nonce, validUntil, signature }`, a personal_sign of the message below by an operator key of an active register; valid at most an hour, each nonce once |
 
 The staff phone's message (`uploadMessage` in `lib/app.js`):
@@ -90,7 +97,7 @@ Then the account service's `project-keys` gets the line `cartrace <the content o
 ## Local backup
 
 `backup.sh`, every night through `cartrace-api-backup.timer` (03:17, and at the next start if the server was off):
-a dated archive of `/var/lib/cartrace-api` (the owners' logbook keys, the list of stored files, the daily counters)
+a dated archive of `/var/lib/cartrace-api` (the owners' logbook keys, the people who use a car and the entries waiting, the list of stored files, the daily counters)
 and `/etc/cartrace-api` (the secrets) in `/var/backups/cartrace-api`, readable by root only, the latest 30 kept. It
 checks that the archive opens and holds the logbook keys. It protects against a deletion or a broken file on this
 server, not against losing the server: the VIN key needs its copy off the server as well.

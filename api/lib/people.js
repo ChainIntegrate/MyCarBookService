@@ -83,6 +83,8 @@ function createPeople(dataDir, limits = {}) {
     },
     waiting: (tokenId, holder) => state(tokenId, holder).entries.filter((e) => e.status === "pending").length,
 
+    accepted: (tokenId, holder) => state(tokenId, holder).people.filter((p) => p.status === "active").length,
+
     /** Invites an account, or changes what it sees or its card. → "invited" | "updated" */
     set(tokenId, holder, account, { person: who, scope, card }) {
       const s = owned(tokenId, holder, account);

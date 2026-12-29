@@ -213,6 +213,7 @@ single-use share keys).
 | Reader | Reads | How |
 |---|---|---|
 | The owner | their vehicle record and entries; every record any business made on their `vehicleId` | vehicle key; record keys handed over at the claim (5.3) and at each new record while the vehicle is claimed |
+| Whoever uses the car (5.7) | the whole story, or only their own entries, as the owner chose | the car's key wrapped for them, or none |
 | The business | its own records | register data key |
 | Another business | only what the owner shares with it (e.g. the next workshop sees the past services) | a share (5.4) |
 | A buyer, appraiser, insurer | what the owner shares | a share link |
@@ -309,6 +310,28 @@ to confirm that both accounts are theirs, and writes `moved` (when) and `movedFr
 `received`: the owner's distances and costs go on, and their entries from those accounts are not an earlier owner's.
 It is the owner's own declaration, shown as such in the story ("Change of account"); on the registry it is a transfer
 like any other. A later sale drops `moved` and `movedFrom`.
+
+### 5.7 People who use a car (29 December 2026)
+
+An owner lets another account add entries to one car, and takes the permission back at any time. Accounts are personal
+and never shared. The contracts do not change: `logEntry` is only for the holder, so each entry is sealed by the owner.
+
+- **On the server** (`api/lib/people.js`): for each car, the people (account, `scope`: `story` or `own`, `invited` or
+  `active`, an encrypted card with make, model, plate and latest km) and the entries waiting. The holder is read from
+  the registry at every request; under another holder everything is erased, so a sale or a move ends every permission.
+- **An entry waiting** is encrypted on the author's device with a key of its own (`kid` `pending:<id>`), wrapped for the
+  owner and the author; its photos too, kept on the server and never on IPFS, where they could not be deleted. The
+  owner's page takes it field by field, makes its photos again, and seals it with the car's key as any entry, adding
+  `by: { account, tag }` and `pid` (the waiting entry's id: an entry already in the story is never sealed twice).
+- **`own`**: no key of the car. **`story`**: a new version of the details under a new epoch, wrapped for the owner and
+  whoever sees the story, with `ring` (5.6) for what came before. Taking someone out: the server first, at once, then a
+  new epoch without them. Such versions carry `access` (when), shown as "Access updated".
+- **The page checks the wraps** of the latest details against who should hold the key, each time the owner opens the
+  car: someone too many (a confirmation not given, an offer cancelled) or missing is shown, with a button to complete.
+
+Limits: what someone could read stays readable for them. "Added by" is vouched for by CarTrace's server (the entry came
+from that account's session) and by the owner's confirmation; it is not a signature of the author. The public keys
+wrapped for are the server's answer, as in a handover.
 
 Open: the public key is answered by CarTrace's server; a signature of the account binding it (a sign-in-like
 statement in the extension's catalog) would let a page check it without trusting the server.

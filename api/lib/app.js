@@ -261,7 +261,8 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
   routes["POST /api/people/set"] = onCar(true, async ({ s, body, tokenId, holder }) => {
     const who = accountIn(body);
     if (!publicKeyOf(who)) throw new HttpError(404, "no_key");
-    if (!daily.take(s.account, "invites", L.invitesPerDay || 20)) throw new HttpError(429, "daily_limit");
+    const now = holder === s.account ? people.mine(tokenId, holder, who) : null;
+    if ((!now || now.scope !== body.scope) && !daily.take(s.account, "invites", L.invitesPerDay || 20)) throw new HttpError(429, "daily_limit");
     return { result: attempt(() => people.set(tokenId, holder, s.account, { person: who, scope: body.scope, card: body.card })) };
   });
   // Taking someone out, or leaving, is never held up by the account service.
@@ -269,15 +270,15 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
   routes["POST /api/people/accept"] = onCar(true, async ({ s, tokenId, holder }) => { attempt(() => people.accept(tokenId, holder, s.account)); return { ok: true }; });
   routes["GET /api/people/mine"] = async ({ req }) => {
     const s = sessionOf(req);
-    const uses = [], toConfirm = {};
+    const uses = [], toConfirm = {}, accepted = {}; // the last two: this account's own cars
     for (const tokenId of people.involving(s.account)) {
       const holder = await holderOf(tokenId);
       if (!holder) continue;
-      if (holder === s.account) { const n = people.waiting(tokenId, holder); if (n) toConfirm[tokenId] = n; continue; }
+      if (holder === s.account) { const n = people.waiting(tokenId, holder); if (n) toConfirm[tokenId] = n; accepted[tokenId] = people.accepted(tokenId, holder); continue; }
       const m = people.mine(tokenId, holder, s.account);
       if (m) uses.push({ ...m, ownerKey: publicKeyOf(holder), ownerProfile: await profileOf(holder) });
     }
-    return { uses, toConfirm };
+    return { uses, toConfirm, accepted };
   };
   const countUpload = async (s, size) => {
     const { tier } = await tierOf(s);
