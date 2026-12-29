@@ -6,12 +6,13 @@ const { ethers } = require("ethers");
 const ERC1271_OK = "0x1626ba7e";
 const PERMISSIONS_PREFIX = "0x4b80742de2bf82acb3630000";
 const EDITPERMISSIONS = 0x4n;
+const NO_SUCH_CAR = ethers.id("LSP8NonExistentTokenId(bytes32)").slice(0, 10);
 const LSP4_NAME = ethers.id("LSP4TokenName");
 
 const ACCOUNT_ABI = ["function isValidSignature(bytes32,bytes) view returns (bytes4)", "function getData(bytes32) view returns (bytes)", "function owner() view returns (address)"];
 const FACTORY_ABI = ["function registryCount() view returns (uint256)", "function registries(uint256,uint256) view returns (address[])", "function isRegistry(address) view returns (bool)", "function isActive(address) view returns (bool)", "function roleOf(address) view returns (uint8)", "function activeUntil(address) view returns (uint64)"];
 const REGISTER_ABI = ["function owner() view returns (address)", "function isOperator(address) view returns (bool)", "function getData(bytes32) view returns (bytes)"];
-const VEHICLES_ABI = ["function balanceOf(address) view returns (uint256)"];
+const VEHICLES_ABI = ["function balanceOf(address) view returns (uint256)", "function tokenOwnerOf(bytes32) view returns (address)"];
 
 function createChain({ provider, factory, vehicleRegistry, registersTtlMs = 5 * 60 * 1000 }) {
   const fac = new ethers.Contract(factory, FACTORY_ABI, provider);
@@ -35,6 +36,14 @@ function createChain({ provider, factory, vehicleRegistry, registersTtlMs = 5 * 
       if (p && ethers.dataLength(p) === 32 && (BigInt(p) & EDITPERMISSIONS) !== 0n) return true;
     } catch { /* not an LSP6 account */ }
     try { return ethers.getAddress(await c.owner()) === ethers.getAddress(key); } catch { return false; }
+  }
+
+  /** Who holds a car now, or null when the registry has no such car. Any other failure is an error, never "nobody". */
+  async function holderOf(tokenId) {
+    try { return ethers.getAddress(await veh.tokenOwnerOf(tokenId)); } catch (e) {
+      if (typeof e.data === "string" && e.data.startsWith(NO_SUCH_CAR)) return null;
+      throw e;
+    }
   }
 
   const carsOf = async (account) => Number(await veh.balanceOf(account));
@@ -71,7 +80,7 @@ function createChain({ provider, factory, vehicleRegistry, registersTtlMs = 5 * 
     return { ok: true };
   }
 
-  return { isValidSignature, isAdministrator, carsOf, registersOf, operatorOf, invalidateRegisters: () => { cache.at = 0; } };
+  return { isValidSignature, isAdministrator, holderOf, carsOf, registersOf, operatorOf, invalidateRegisters: () => { cache.at = 0; } };
 }
 
 module.exports = { createChain };

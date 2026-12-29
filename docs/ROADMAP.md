@@ -47,22 +47,22 @@ deployed contracts.
 The owner lets another account add entries to one car, and takes the permission back at any time. An account is
 personal and is never shared.
 
-- [ ] **1.1 Server**
-  - [ ] people per car: invited, active, removed; what each one sees
-  - [ ] entries waiting for the owner, encrypted, with their photos; deleted from the server once sealed or refused
-  - [ ] the car's holder read from the registry at every request, so a sale ends every permission
-  - [ ] limits per car and per day; tests
-- [ ] **1.2 Owner's pages**
-  - [ ] "Let someone use this car": find the account, choose what they see, review
-  - [ ] "To confirm": seal or refuse each entry; "added by" in the story
-  - [ ] change what they see; remove
-- [ ] **1.3 The other person's pages**
-  - [ ] accept the invitation; "Cars you use"; new entry; its state; leave
-- [ ] **1.4 What they see**
-  - [ ] only their own entries: no key of the car
-  - [ ] the whole story: a new car key for the owner and them, with the earlier ones; another new key on removal
-- [ ] **1.5 With a sale or a move**: notice about the entries still waiting; permissions end
-- [ ] **1.6 Guide, privacy notice, DESIGN, API guide**
+- [x] **1.1 Server**
+  - [x] people per car: invited, active, removed; what each one sees
+  - [x] entries waiting for the owner, encrypted, with their photos; deleted from the server once sealed or refused
+  - [x] the car's holder read from the registry at every request, so a sale ends every permission
+  - [x] limits per car and per day; tests
+- [x] **1.2 Owner's pages**
+  - [x] "Let someone use this car": find the account, choose what they see, review
+  - [x] "To confirm": seal or refuse each entry; "added by" in the story
+  - [x] change what they see; remove
+- [x] **1.3 The other person's pages**
+  - [x] accept the invitation; "Cars you use"; new entry; its state; leave
+- [x] **1.4 What they see**
+  - [x] only their own entries: no key of the car
+  - [x] the whole story: a new car key for the owner and them, with the earlier ones; another new key on removal
+- [x] **1.5 With a sale or a move**: notice about the entries still waiting; permissions end
+- [x] **1.6 Guide, privacy notice, DESIGN, API guide**
 
 One pull request. Tried live in this order: own entries only, then the whole story, back again, then removed.
 

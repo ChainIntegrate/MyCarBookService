@@ -180,3 +180,11 @@ button:disabled { opacity: .55; cursor: wait; }
 .avatar.letter { display: grid; place-items: center; font-weight: 700; color: var(--brand); }
 .chosen { margin: 4px 0 12px; }
 .my-name { margin-top: 22px; display: grid; gap: 8px; }
+
+/* People who use a car */
+.tags { display: flex; gap: 8px; flex-wrap: wrap; }
+.waiting, .users { margin: 6px 0 20px; }
+.waiting .row-actions { margin-top: 10px; }
+.waiting .entries li { border-color: rgba(243, 183, 79, .35); }
+.person-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.person-row .row-actions { gap: 14px; }

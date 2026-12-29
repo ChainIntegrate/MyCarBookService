@@ -72,23 +72,35 @@ module.exports = {
       <p>Nessuno può mandarti un'auto senza il tuo sì. Se tieni aperta la pagina mentre l'altro account conferma, si aggiorna da sola in circa mezzo minuto; per non aspettare premi "Aggiorna".</p>
       <p><strong>Cambi solo account?</strong> Se l'auto resta tua, usa "Sposta su un altro mio account": passano scheda, voci e foto, e la data e i chilometri di acquisto e le statistiche non cambiano. Prima entra in CarTrace una volta con il nuovo account e crea la chiave del libretto; poi sposta l'auto da quello vecchio e conferma da quello nuovo, tutti e due da un dispositivo amministratore. Nella storia compare "Cambio di account".</p>`,
 
-    gd8t: "8 · Dal telefono",
-    gd8: `<p>Nell'app ChainIntegrate Account, l'icona di CarTrace apre il tuo libretto. Funziona come dal computer; ogni operazione la confermi nella finestra dell'app, con impronta, volto o PIN.</p>
+    gd8t: "8 · Far usare l'auto a un'altra persona",
+    gd8: `<p>L'auto è tua ma la usa anche qualcun altro? Può aggiungere rifornimenti, spese e foto <strong>con il suo account</strong>. Il tuo account è personale: non darlo a nessuno.</p>
+      <ol>
+        <li>L'altra persona deve avere il suo ChainIntegrate Account ed essere entrata in CarTrace almeno una volta, creando la chiave del suo libretto.</li>
+        <li>Apri l'auto, premi "Fai usare quest'auto" e cerca il nome della persona.</li>
+        <li>Scegli cosa vede. <strong>"Vede tutta la storia"</strong>: scheda completa, voci, spese, foto e statistiche; ti chiediamo una conferma nella finestra dell'account. <strong>"Vede solo le sue voci"</strong>: marca, modello, targa e ultimi chilometri, più quello che scrive lei; nessuna conferma.</li>
+        <li>L'altra persona trova l'invito in "Le mie auto" e lo accetta. Da quel momento l'auto compare tra le "Auto che usi", separata dalle sue.</li>
+      </ol>
+      <p><strong>Le voci le confermi tu.</strong> Quello che scrive arriva nella pagina dell'auto, sotto "Da confermare". Con "Controlla e conferma" entra nella storia, con scritto chi l'ha aggiunta; con "Rifiuta" non entra e le foto vengono cancellate. Ogni voce chiede una conferma. Finché è in attesa, chi l'ha scritta può ritirarla.</p>
+      <p><strong>Puoi cambiare idea.</strong> Sotto "Chi usa quest'auto" cambi cosa vede la persona o la togli. Se vedeva tutta la storia, ti chiediamo una conferma: serve a chiudere le voci nuove. Se non la completi, la pagina te lo ricorda. Quello che ha già potuto leggere resta leggibile per lei.</p>
+      <p>Chi usa l'auto non può venderla, modificare la scheda o invitare altri, e può smettere quando vuole con "Non uso più quest'auto". Al massimo 4 persone per auto. Se vendi l'auto o la sposti su un altro tuo account, i permessi finiscono e le voci ancora da confermare vanno perse: confermale prima.</p>`,
+
+    gd9t: "9 · Dal telefono",
+    gd9: `<p>Nell'app ChainIntegrate Account, l'icona di CarTrace apre il tuo libretto. Funziona come dal computer; ogni operazione la confermi nella finestra dell'app, con impronta, volto o PIN.</p>
       <ul>
         <li>Per le foto, "Scegli file" ti lascia usare la fotocamera o la galleria.</li>
         <li>Se lasci l'app in sospeso, Android può chiudere la pagina: con il libretto tenuto aperto la ritrovi com'era, con quello che stavi scrivendo.</li>
         <li>Per vendere o ricevere un'auto dal telefono, il telefono deve essere collegato come amministratore; altrimenti usa il computer.</li>
       </ul>`,
 
-    gd9t: "9 · Se perdi la password o il telefono",
-    gd9: `<ul>
+    gd10t: "10 · Se perdi la password o il telefono",
+    gd10: `<ul>
         <li><strong>Password dimenticata</strong>: nella schermata "Apri il tuo libretto" premi "Ho perso la password", scrivi le 24 parole del codice di recupero e scegli una nuova password. Vale da subito su tutti i tuoi dispositivi.</li>
         <li><strong>Telefono o computer persi</strong>: dall'account togli il dispositivo perso. Le tue auto e la tua storia non stanno sul dispositivo: su quello nuovo entri e apri il libretto con la password.</li>
         <li><strong>Password e codice di recupero persi entrambi</strong>: le auto restano tue, e la loro storia pubblica resta, ma i contenuti cifrati (voci, foto, targa) non si possono più aprire. Nessuno, nemmeno ChainIntegrate, può recuperarli. Per questo il codice va scritto su carta.</li>
       </ul>`,
 
-    gd10t: "10 · Domande e aiuto",
-    gd10: `<p>Per un dubbio, un errore o un'idea scrivi a <a href="mailto:info@chainintegrate.it">info@chainintegrate.it</a>. Se qualcosa non funziona, indica il messaggio che vedi sullo schermo.</p>
+    gd11t: "11 · Domande e aiuto",
+    gd11: `<p>Per un dubbio, un errore o un'idea scrivi a <a href="mailto:info@chainintegrate.it">info@chainintegrate.it</a>. Se qualcosa non funziona, indica il messaggio che vedi sullo schermo.</p>
       <p>Come trattiamo i tuoi dati lo trovi nell'<a href="/privacy.html">informativa privacy</a>; le regole del servizio nei <a href="/termini.html">termini</a>.</p>`,
   },
 
@@ -161,23 +173,35 @@ module.exports = {
       <p>Nobody can send you a car without your yes. If you keep the page open while the other account confirms, it updates by itself in about half a minute; to skip the wait press "Refresh".</p>
       <p><strong>Only changing account?</strong> If the car stays yours, use "Move to another account of mine": details, entries and photos all move, and the purchase's date and mileage and the statistics stay as they are. First sign in to CarTrace once with the new account and create the logbook's key; then move the car from the old one and confirm from the new one, both from an administrator device. The story shows "Change of account".</p>`,
 
-    gd8t: "8 · On the phone",
-    gd8: `<p>In the ChainIntegrate Account app, CarTrace's icon opens your logbook. It works as on the computer; you confirm each operation in the app's window, with fingerprint, face or PIN.</p>
+    gd8t: "8 · Letting another person use the car",
+    gd8: `<p>The car is yours but someone else drives it too? They can add refuellings, expenses and photos <strong>with their own account</strong>. Your account is personal: do not give it to anyone.</p>
+      <ol>
+        <li>The other person needs their own ChainIntegrate Account and to have signed in to CarTrace at least once, creating their logbook's key.</li>
+        <li>Open the car, press "Let someone use this car" and look for the person's name.</li>
+        <li>Choose what they see. <strong>"The whole story"</strong>: all the details, entries, expenses, photos and statistics; we ask for one confirmation in the account's window. <strong>"Only their own entries"</strong>: make, model, plate and latest mileage, plus what they write; no confirmation.</li>
+        <li>The other person finds the invitation in "My cars" and accepts it. From then on the car is among the "Cars you use", apart from their own.</li>
+      </ol>
+      <p><strong>You confirm the entries.</strong> What they write reaches the car's page, under "To confirm". With "Check and confirm" it joins the story, saying who added it; with "Refuse" it does not, and its photos are deleted. Each entry asks for one confirmation. While it waits, whoever wrote it can withdraw it.</p>
+      <p><strong>You can change your mind.</strong> Under "Who uses this car" you change what the person sees or remove them. If they saw the whole story, we ask for one confirmation: it closes the new entries to them. If you do not complete it, the page reminds you. What they could already read stays readable for them.</p>
+      <p>Whoever uses the car cannot sell it, edit its details or invite others, and can stop at any time with "I no longer use this car". At most 4 people per car. If you sell the car or move it to another account of yours, the permissions end and the entries still to confirm are lost: confirm them first.</p>`,
+
+    gd9t: "9 · On the phone",
+    gd9: `<p>In the ChainIntegrate Account app, CarTrace's icon opens your logbook. It works as on the computer; you confirm each operation in the app's window, with fingerprint, face or PIN.</p>
       <ul>
         <li>For photos, "Choose file" lets you use the camera or the gallery.</li>
         <li>If you leave the app in the background, Android may close the page: with the logbook kept open you find it as it was, with what you were typing.</li>
         <li>To sell or receive a car from the phone, the phone must be linked as an administrator; otherwise use the computer.</li>
       </ul>`,
 
-    gd9t: "9 · If you lose the password or the phone",
-    gd9: `<ul>
+    gd10t: "10 · If you lose the password or the phone",
+    gd10: `<ul>
         <li><strong>Forgotten password</strong>: on the "Open your logbook" screen press "I lost the password", type the 24 words of the recovery code and choose a new password. It holds at once on all your devices.</li>
         <li><strong>Lost phone or computer</strong>: remove the lost device from the account. Your cars and their story are not on the device: on the new one you sign in and open the logbook with the password.</li>
         <li><strong>Both password and recovery code lost</strong>: the cars stay yours, and their public story stays, but the encrypted contents (entries, photos, plate) can no longer be opened. Nobody, not even ChainIntegrate, can recover them. This is why the code goes on paper.</li>
       </ul>`,
 
-    gd10t: "10 · Questions and help",
-    gd10: `<p>For a doubt, a mistake or an idea write to <a href="mailto:info@chainintegrate.it">info@chainintegrate.it</a>. If something does not work, tell us the message you see on the screen.</p>
+    gd11t: "11 · Questions and help",
+    gd11: `<p>For a doubt, a mistake or an idea write to <a href="mailto:info@chainintegrate.it">info@chainintegrate.it</a>. If something does not work, tell us the message you see on the screen.</p>
       <p>How we handle your data is in the <a href="/en/privacy.html">privacy notice</a>; the service's rules in the <a href="/en/termini.html">terms</a>.</p>`,
   },
 };
