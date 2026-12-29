@@ -147,6 +147,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .details.changes s { text-decoration-thickness: 1px; }
 
 /* Sell, receive, offers */
+.row-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .car-actions { display: flex; gap: 18px; flex-wrap: wrap; margin: -6px 0 8px; }
 .pending { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 1px solid rgba(243, 183, 79, .45); background: rgba(243, 183, 79, .06); color: var(--warn); border-radius: 12px; padding: 10px 14px; margin: 0 0 14px; }
 .pending p { margin: 0; }

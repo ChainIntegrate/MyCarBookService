@@ -36,8 +36,8 @@ function loadConfig(file = process.env.CARTRACE_API_CONFIG || path.join(__dirnam
     // LUKSO's profile index, to find an account by name (lib/profiles.js).
     profileIndex: c.profileIndex || "https://envio.lukso-mainnet.universal.tech/v1/graphql",
     limits: {
-      perIpPerMinute: 30,
-      rpcPerIpPerMinute: 120, // /api/rpc, the operator page's readings
+      perIpPerMinute: 60, // everything but /api/rpc
+      rpcPerIpPerMinute: 300, // /api/rpc, the pages' readings: two devices of one home share an address
       carLimit: 10, // private owners (docs/DESIGN.md §11.4)
       vehicleIdPerDay: { owner: 20, business: 500 },
       uploadsPerDay: { owner: 60, business: 1000, operator: 500 },

@@ -253,7 +253,8 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
     const route = routes[`${req.method} ${url.pathname}`];
     if (!route) return send(404, { error: "not_found" });
     const ip = String(req.headers["x-real-ip"] || req.socket.remoteAddress);
-    if (!minute(`ip:${ip}`, L.perIpPerMinute) && url.pathname !== "/api/health") return send(429, { error: "rate_limited" });
+    // The network's readings have their own limit, in their route: a page makes many, and they must not use up this one.
+    if (url.pathname !== "/api/rpc" && !minute(`ip:${ip}`, L.perIpPerMinute) && url.pathname !== "/api/health") return send(429, { error: "rate_limited" });
 
     const run = async (body) => {
       try {
