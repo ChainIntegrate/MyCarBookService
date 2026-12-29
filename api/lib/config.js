@@ -40,6 +40,7 @@ function loadConfig(file = process.env.CARTRACE_API_CONFIG || path.join(__dirnam
       rpcPerIpPerMinute: 300, // /api/rpc, the pages' readings: two devices of one home share an address
       carLimit: 10, // private owners (docs/DESIGN.md §11.4)
       vehicleIdPerDay: { owner: 20, business: 500 },
+      invitesPerDay: 20, // people let in to use a car, or changed
       uploadsPerDay: { owner: 60, business: 1000, operator: 500 },
       uploadBytesPerDay: { owner: 50e6, business: 1e9, operator: 5e8 },
       ...(c.limits || {}),

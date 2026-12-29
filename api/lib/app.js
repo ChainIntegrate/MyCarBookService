@@ -30,6 +30,7 @@ const { checkPayload } = require("./payload");
 const { perMinute, Daily } = require("./limits");
 const { redactor } = require("./redact");
 const { checkRecord, createKeyStore } = require("./keys");
+const { createPeople, TOKEN } = require("./people");
 
 const MAX_BODY = 7 * 1024 * 1024 + 1024;
 const RPC_READ = new Set(["eth_chainId", "eth_blockNumber", "eth_call", "eth_estimateGas", "eth_gasPrice", "eth_feeHistory", "eth_maxPriorityFeePerGas",
@@ -61,6 +62,7 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
   const usedNonces = S.nonceStore();
   const usedUploadNonces = S.nonceStore();
   const keys = createKeyStore(config.dataDir);
+  const people = createPeople(config.dataDir);
 
   const sessionOf = (req) => {
     const s = S.readCookie(config.sessionKey, req.headers.cookie);
@@ -222,6 +224,82 @@ function createApp({ config, chain, isAccount, ipfsAdd, ledger, log: rawLog = co
     const { tagOf } = require("./profiles");
     return p || { address: s.account, name: "", tag: tagOf(s.account, ""), picture: null };
   };
+
+  // People who use a car without owning it (lib/people.js, docs/DESIGN.md §5.7). Who holds the car is read from the
+  // registry at every request.
+  const PEOPLE_ERRORS = { bad_request: 400, bad_payload: 400, not_the_owner: 403, not_allowed_here: 403, not_found: 404, too_many_people: 409, too_many_waiting: 409 };
+  const attempt = (fn) => { try { return fn(); } catch (e) { if (e.people) throw new HttpError(PEOPLE_ERRORS[e.people] || 400, e.people); throw e; } };
+  async function profileOf(account) {
+    const { tagOf } = require("./profiles");
+    let p = null;
+    if (profiles) { try { p = await profiles.byAddress(account); } catch (e) { log.error("profiles:", e.message); } }
+    return p || { address: account, name: "", tag: tagOf(account, ""), picture: null };
+  }
+  const publicKeyOf = (account) => { const k = keys.get(account); return k ? k.current.publicKey : null; };
+  const holderOf = async (tokenId) => { try { return await chain.holderOf(tokenId); } catch (e) { log.error("holder:", e.message); throw new HttpError(502, "upstream"); } };
+  /** A route on one car: `fn({ s, body, tokenId, holder })` for a signed-in account, allowed again when it writes. */
+  const onCar = (write, fn) => async ({ req, body }) => {
+    const s = sessionOf(req);
+    await allowed(s.account, { lenient: !write });
+    const tokenId = body && typeof body.tokenId === "string" ? body.tokenId.toLowerCase() : "";
+    if (!TOKEN.test(tokenId)) throw new HttpError(400, "bad_request", { problem: "tokenId" });
+    const holder = await holderOf(tokenId);
+    if (!holder) throw new HttpError(404, "not_found");
+    return fn({ s, body, tokenId, holder });
+  };
+  const accountIn = (body) => { if (typeof body.account !== "string" || !ethers.isAddress(body.account)) throw new HttpError(400, "bad_request", { problem: "account" }); return ethers.getAddress(body.account); };
+
+  routes["POST /api/people/list"] = onCar(false, async ({ s, tokenId, holder }) => {
+    const l = attempt(() => people.list(tokenId, holder, s.account));
+    const authors = [...new Set([...l.people.map((p) => p.account), ...l.entries.map((e) => e.author)])];
+    const profile = Object.fromEntries(await Promise.all(authors.map(async (a) => [a, await profileOf(a)])));
+    return {
+      people: l.people.map((p) => ({ ...p, publicKey: publicKeyOf(p.account), profile: profile[p.account] })),
+      entries: l.entries.map((e) => ({ ...e, profile: profile[e.author] })),
+    };
+  });
+  routes["POST /api/people/set"] = onCar(true, async ({ s, body, tokenId, holder }) => {
+    const who = accountIn(body);
+    if (!publicKeyOf(who)) throw new HttpError(404, "no_key");
+    if (!daily.take(s.account, "invites", L.invitesPerDay || 20)) throw new HttpError(429, "daily_limit");
+    return { result: attempt(() => people.set(tokenId, holder, s.account, { person: who, scope: body.scope, card: body.card })) };
+  });
+  // Taking someone out, or leaving, is never held up by the account service.
+  routes["POST /api/people/remove"] = onCar(false, async ({ s, body, tokenId, holder }) => { attempt(() => people.remove(tokenId, holder, s.account, accountIn(body))); return { ok: true }; });
+  routes["POST /api/people/accept"] = onCar(true, async ({ s, tokenId, holder }) => { attempt(() => people.accept(tokenId, holder, s.account)); return { ok: true }; });
+  routes["GET /api/people/mine"] = async ({ req }) => {
+    const s = sessionOf(req);
+    const uses = [], toConfirm = {};
+    for (const tokenId of people.involving(s.account)) {
+      const holder = await holderOf(tokenId);
+      if (!holder) continue;
+      if (holder === s.account) { const n = people.waiting(tokenId, holder); if (n) toConfirm[tokenId] = n; continue; }
+      const m = people.mine(tokenId, holder, s.account);
+      if (m) uses.push({ ...m, ownerKey: publicKeyOf(holder), ownerProfile: await profileOf(holder) });
+    }
+    return { uses, toConfirm };
+  };
+  const countUpload = async (s, size) => {
+    const { tier } = await tierOf(s);
+    if (!minute(`upload:${s.account}`, 30)) throw new HttpError(429, "rate_limited");
+    if (!daily.take(s.account, "uploads", L.uploadsPerDay[tier])) throw new HttpError(429, "daily_limit");
+    if (!daily.take(s.account, "bytes", L.uploadBytesPerDay[tier], size)) throw new HttpError(429, "daily_limit", { problem: "bytes" });
+  };
+  routes["POST /api/pending/photo"] = onCar(true, async ({ s, body, tokenId, holder }) => {
+    const bytes = attempt(() => people.checkPhoto(tokenId, holder, s.account, body.data));
+    await countUpload(s, bytes.length);
+    return { id: attempt(() => people.addPhoto(tokenId, holder, s.account, bytes)) };
+  });
+  routes["POST /api/pending/photo/read"] = onCar(false, async ({ s, body, tokenId, holder }) => ({ data: attempt(() => people.photo(tokenId, holder, s.account, body.id)).toString("base64") }));
+  routes["POST /api/pending/add"] = onCar(true, async ({ s, body, tokenId, holder }) => {
+    const entry = { file: body.file, photos: body.photos === undefined ? [] : body.photos };
+    attempt(() => people.checkEntry(tokenId, holder, s.account, entry));
+    await countUpload(s, entry.file.length);
+    attempt(() => people.checkEntry(tokenId, holder, s.account, entry)); // again: another request may have come between
+    return { id: attempt(() => people.addEntry(tokenId, holder, s.account, entry)) };
+  });
+  routes["POST /api/pending/withdraw"] = onCar(false, async ({ s, body, tokenId, holder }) => { attempt(() => people.withdraw(tokenId, holder, s.account, body.id)); return { ok: true }; });
+  routes["POST /api/pending/done"] = onCar(false, async ({ s, body, tokenId, holder }) => { attempt(() => people.done(tokenId, holder, s.account, body.id, body.result)); return { ok: true }; });
 
   routes["POST /api/rpc"] = async ({ body, ip }) => {
     if (!minute(`rpc:${ip}`, L.rpcPerIpPerMinute || 120)) throw new HttpError(429, "rate_limited");
