@@ -138,6 +138,8 @@ function errorText(e) {
   if (/VehicleAlreadyVerified/.test(m)) return tx.alreadyCertified;
   if (/admin_only/.test(m)) return tx.needAdmin;
   if (/cartrace_not_enabled/.test(m)) return tx.notEnabled;
+  if (/rate_limited/.test(m)) return tx.tooMany;
+  if (/daily_limit/.test(m)) return tx.dayLimit;
   if (/account_service_unavailable|upstream|storage_unavailable/.test(m)) return tx.tryLater;
   return tx.failed(m.slice(0, 160));
 }
@@ -384,7 +386,7 @@ async function readCar(tokenId, full) {
   const recordEvents = logs.filter((l) => l.name === "VehicleMinted" || l.name === "VehicleRecordUpdated");
   const latestRecord = recordEvents.filter((l) => toUtf8String(l.args.recordRef) === ref).pop();
   car.pending = ZERO_ADDRESS;
-  try { car.pending = getAddress(await v.pendingTransferOf(tokenId)); } catch { /* none */ }
+  try { car.pending = getAddress(await v.pendingTransferOf(tokenId)); } catch (e) { if (e.code !== "CALL_EXCEPTION") throw e; }
   car.keyring = {}; // the car's keys this owner holds, by their name (car:1, car:2…)
   car.kids = new Set(); // every key name the car's files use, readable or not (a new key takes the next one)
   try {
@@ -489,14 +491,58 @@ async function loadCars() {
   } catch (e) { say(errorText(e)); }
 }
 
+/** The page on screen, read again. A car that has passed to another account in the meantime leaves the list. */
+async function refresh() {
+  if (st.busy || !["cars", "car"].includes(st.view)) return;
+  busy(t().loading);
+  try {
+    const mine = (await vehicles().tokenIdsOf(st.account)).map(String);
+    const gone = st.view === "car" ? !mine.includes(String(st.car.tokenId)) : st.cars.some((c) => !mine.includes(String(c.tokenId)));
+    if (gone) st.msg = { text: t().carPassed, cls: "ok" };
+    if (st.view === "car" && !gone) await openCar(st.car.tokenId);
+    else await loadCars();
+  } catch (e) { say(errorText(e)); }
+}
+
+/**
+ * What another account did while this page was open (a car accepted, offered, an offer withdrawn) shows by itself: a
+ * few light readings while the list or a car is on screen, and the whole page read again only when something changed.
+ */
+const WATCH_MS = 20000;
+let watching = false;
+const watchable = () => st.privateKey && !st.busy && !st.lightbox && ["cars", "car"].includes(st.view) && st.seenBlock && document.visibilityState === "visible";
+async function changedElsewhere() {
+  const v = vehicles();
+  const mine = (await v.tokenIdsOf(st.account)).map(String).sort().join();
+  if (mine !== st.cars.map((c) => String(c.tokenId)).sort().join()) return true;
+  if (st.view === "car" && getAddress(await v.pendingTransferOf(st.car.tokenId)) !== st.car.pending) return true;
+  for (const c of st.offered || []) if (getAddress(await v.pendingTransferOf(c.tokenId)) !== st.account) return true;
+  const latest = Number(await reader.send("eth_blockNumber", []));
+  if (latest <= st.seenBlock) return false;
+  if (latest - st.seenBlock > 90000) return true;
+  const offers = await offersToMe(st.seenBlock + 1, latest);
+  st.seenBlock = latest;
+  if (offers.length) st.newOffer = true;
+  return Boolean(st.newOffer) && st.view === "cars"; // on a car's page the offer waits for the list, read again on the way back
+}
+async function watch() {
+  if (watching || !watchable()) return;
+  watching = true;
+  const view = st.view, car = st.car;
+  try { if (await changedElsewhere() && watchable() && st.view === view && st.car === car) await refresh(); } catch { /* the next time */ }
+  watching = false;
+}
+
+/** The offers made to this account between two blocks (at most 90,000 apart). */
+const offersToMe = (fromBlock, toBlock) => reader.getLogs({ address: CONFIG.vehicleRegistry, fromBlock, toBlock,
+  topics: [IV.getEvent("TransferOffered").topicHash, null, null, "0x" + st.account.slice(2).toLowerCase().padStart(64, "0")] });
+
 /** The cars offered to this account and still waiting: from the offers' events, checked on the registry. */
 async function offeredToMe() {
-  const topic = IV.getEvent("TransferOffered").topicHash;
-  const me = "0x" + st.account.slice(2).toLowerCase().padStart(64, "0");
   const latest = Number(await reader.send("eth_blockNumber", []));
   const ids = new Set();
   for (let from = Number(CONFIG.deployBlock || 0); from <= latest; from += 90000) {
-    const logs = await reader.getLogs({ address: CONFIG.vehicleRegistry, fromBlock: from, toBlock: Math.min(from + 89999, latest), topics: [topic, null, null, me] });
+    const logs = await offersToMe(from, Math.min(from + 89999, latest));
     for (const l of logs) ids.add(l.topics[1]);
   }
   const out = [];
@@ -504,6 +550,8 @@ async function offeredToMe() {
     if (getAddress(await vehicles().pendingTransferOf(tid)) !== st.account) continue;
     out.push(await readCar(tid, false));
   }
+  st.seenBlock = latest;
+  st.newOffer = false;
   return out;
 }
 
@@ -758,7 +806,8 @@ async function receiveCar(form) {
   }
   st.msg = null;
   try {
-    await send(IV.encodeFunctionData("acceptTransfer", [c.tokenId]));
+    // Accepted once: if the details then fail (a refusal, the line), trying again writes only them.
+    if (!c.accepted) { await send(IV.encodeFunctionData("acceptTransfer", [c.tokenId])); c.accepted = true; }
     busy(tx.encrypting);
     const { offeredTo, offeredAt, offeredKm, offerKind, ring, moved, movedFrom, ...kept } = d; // eslint-disable-line no-unused-vars
     const now = new Date().toISOString();
@@ -951,7 +1000,7 @@ function viewCars() {
   const tx = t();
   const max = st.me && st.me.carLimit;
   return h("section", {},
-    h("div", { class: "row" }, h("h2", {}, tx.myCars), btn(tx.addCar, () => { st.msg = null; st.view = "add"; render(); }, "primary small")),
+    h("div", { class: "row" }, h("h2", {}, tx.myCars), h("div", { class: "row-actions" }, btn(tx.refresh, () => { st.msg = null; refresh(); }, "ghost small"), btn(tx.addCar, () => { st.msg = null; st.view = "add"; render(); }, "primary small"))),
     h("p", { class: "dim small" }, tx.carsCount(st.cars.length, max)),
     st.cars.length
       ? h("ul", { class: "cars" }, st.cars.map((c) => h("li", {}, h("button", { type: "button", class: "car", onclick: () => openCar(c.tokenId) },
@@ -1041,7 +1090,7 @@ function viewCar() {
   const day = (e) => (e.data && e.data.date) || "9999-12-31";
   story.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : (a.blockNumber || 0) - (b.blockNumber || 0)));
   return h("section", {},
-    btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"),
+    h("div", { class: "row" }, btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"), btn(tx.refresh, () => { st.msg = null; refresh(); }, "ghost small")),
     h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c)),
     c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])),
     c.key && c.details ? h("div", { class: "car-actions" },
@@ -1437,7 +1486,8 @@ function render() {
 
 // The phone may close a page left in the background (the ChainIntegrate Account app, the camera opened to take a
 // photo): what is being typed is kept on leaving, when the owner keeps the logbook open on this device.
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveWork(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveWork(); else watch(); });
+setInterval(watch, WATCH_MS);
 window.addEventListener("pagehide", saveWork);
 
 window.addEventListener("DOMContentLoaded", async () => {

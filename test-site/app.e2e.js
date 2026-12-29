@@ -565,6 +565,11 @@ async function main() {
     await page.screenshot({ path: path.join(SHOTS, "app-move-receive.png"), fullPage: true });
     await page.getByRole("button", { name: "È mia, sposta qui" }).click();
     await page.getByText(/Fatto: l'auto è su questo account/).waitFor({ timeout: 60000 });
+    // The sender's page was left open on the car: it follows by itself.
+    await buyer.getByText(/Passaggio concluso/).waitFor({ timeout: 45000 });
+    assert(await buyer.getByRole("heading", { name: "Le mie auto" }).isVisible() && await buyer.locator("ul.cars").getByRole("button", { name: /Fiat Panda/ }).count() === 0,
+      "the page left open on the car that moved says so and goes back to the list, without a reload");
+    await buyer.screenshot({ path: path.join(SHOTS, "app-passed.png"), fullPage: true });
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
     await page.locator(".entries").waitFor();
     const movedStory = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
@@ -585,8 +590,9 @@ async function main() {
     await page.getByRole("button", { name: `Controlla l'offerta a ${buyerTag}` }).click();
     await page.getByRole("button", { name: "Conferma e offri" }).click();
     await page.getByText(/Offerta inviata/).waitFor({ timeout: 60000 });
-    await buyer.goto(url);
-    await openLogbook(buyer, "password del compratore");
+    await buyer.getByRole("button", { name: "Aggiorna" }).click();
+    await buyer.locator(".offered").getByRole("button", { name: /Fiat Panda/ }).waitFor({ timeout: 10000 });
+    assert(true, "\"Refresh\" on a list left open shows the car just offered");
     await buyer.locator(".offered").getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.getByRole("button", { name: "Ricevi l'auto" }).last().click();
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });

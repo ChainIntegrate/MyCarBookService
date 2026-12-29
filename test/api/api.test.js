@@ -291,6 +291,20 @@ describe("CarTrace /api/", function () {
   });
 
   describe("reading the network (/api/rpc)", () => {
+    it("has its own limit: a page's many readings do not use up the one of the other requests", async () => {
+      const limits = ctx.config.limits;
+      const before = { ...limits };
+      Object.assign(limits, { perIpPerMinute: 3, rpcPerIpPerMinute: 5 });
+      try {
+        const headers = { "x-real-ip": "203.0.113.77" };
+        const statuses = [];
+        for (let i = 0; i < 6; i++) statuses.push((await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: i, method: "eth_chainId", params: [] }, { headers })).status);
+        expect(statuses).to.deep.equal([200, 200, 200, 200, 200, 429]);
+        const others = [];
+        for (let i = 0; i < 4; i++) others.push((await ctx.call("POST", "/api/keys/public", { account: ethers.ZeroAddress }, { headers })).status);
+        expect(others).to.deep.equal([401, 401, 401, 429]);
+      } finally { delete limits.rpcPerIpPerMinute; Object.assign(limits, before); }
+    });
     it("forwards a reading to ChainIntegrate's node, whose URL never leaves the server", async () => {
       const r = await ctx.call("POST", "/api/rpc", { jsonrpc: "2.0", id: 7, method: "eth_chainId", params: [] });
       expect(r.body).to.deep.equal({ jsonrpc: "2.0", id: 7, result: "0x2a" });
