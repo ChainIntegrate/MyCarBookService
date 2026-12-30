@@ -61,4 +61,10 @@ async function accessOf(wraps, publicKeys) {
   return { extra: [...have].some((k) => !want.has(k)), missing: [...want].some((k) => !have.has(k)) };
 }
 
-module.exports = { KINDS, cleanEntry, sealPending, newPendingKid, openPending, cardOf, sealCard, openCard, readingAbove, accessOf };
+/** Who added a car to CarTrace: "own" this account, "moved" another account of the same owner (its details say so since the move), "other" an earlier owner. */
+function addedBy(issuer, details, account) {
+  if (issuer === account) return "own";
+  return details && details.moved && Array.isArray(details.movedFrom) && details.movedFrom.includes(issuer) ? "moved" : "other";
+}
+
+module.exports = { KINDS, cleanEntry, sealPending, newPendingKid, openPending, cardOf, sealCard, openCard, readingAbove, accessOf, addedBy };
