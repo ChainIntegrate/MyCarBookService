@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { ethers } = require("ethers");
-const { start, openLogbook, createKey, SHOTS } = require("./harness");
+const { start, openLogbook, createKey, SHOTS, openAll, carTiles } = require("./harness");
 
 const VIN = "1M8GDM9AXKP042788";
 const PASSWORD = "la mia password del libretto";
@@ -113,8 +113,10 @@ async function main() {
     // Its story.
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
     await page.getByText("Inizio del libretto su CarTrace").waitFor();
-    assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").isVisible() && await page.getByText("Dalla scheda dell'auto.").first().isVisible(), "the car's details open with the owner's key: VIN, plate, and the registration in the story");
-    assert(await page.getByText("✓ Chilometri sigillati e verificati").isVisible(), "the starting mileage's seal matches the public record");
+    assert(!(await page.getByText(VIN).isVisible()) && /AB123CD · 12\.000 km/.test(await page.locator(".car-facts").innerText()), "at the top: plate and latest km; the VIN is among the car's details, closed");
+    await openAll(page);
+    assert(await page.getByText(VIN).isVisible() && await page.getByText("AB123CD").first().isVisible() && await page.getByText("Dalla scheda dell'auto.").first().isVisible(), "the car's details open with the owner's key: VIN, plate, and the registration in the story");
+    assert(await page.getByText("✓ Sigillati").first().isVisible(), "the starting mileage's seal matches the public record");
     async function addEntry({ kind = "fuel", date, km, cost, litres, note, photo }) {
       await page.getByRole("button", { name: "Nuova voce" }).click();
       await page.getByLabel("Tipo").selectOption(kind);
@@ -130,6 +132,7 @@ async function main() {
       await page.getByRole("button", { name: "Conferma e sigilla" }).click();
       try { await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 }); } catch (e) { throw new Error("stuck on: " + (await page.locator("#app").innerText()).replace(/\s+/g, " ").slice(0, 500) + " | errors: " + errors.join(" | ")); }
       await page.locator(".entries").waitFor();
+    await openAll(page);
       return sent.length - before;
     }
     // Two old refuellings added afterwards: they take their place by date, before the logbook's start.
@@ -143,10 +146,10 @@ async function main() {
     await page.getByRole("button", { name: "Indietro" }).click();
     // Statistics: 1,000 km since the purchase (11,000 → 12,000), € 106,10, 63 litres; consumption from the second
     // refuelling over 600 km.
-    const tiles = (await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
+    const tiles = (await carTiles(page));
     assert(/1\.?000 km percorsi da quando è tua/.test(tiles) && tiles.includes("€ 106,10 spesa totale") && tiles.includes("€ 0,11 costo al km") && tiles.includes("€ 1,68 prezzo medio al litro") && tiles.includes("5,5 l/100 km consumo medio"),
       "statistics: km driven, total spent, cost per km, price per litre, consumption: " + tiles);
-    assert(tiles.includes("km all'anno dall'immatricolazione") && /revisione scaduta: controlla/.test(tiles), "tiles: km per year since registration, the inspection overdue (4 years after March 2021)");
+    assert(tiles.includes("km all'anno dall'immatricolazione") && /Revisione scaduta: mar/.test(await page.locator(".alert").innerText()), "tiles: km per year since registration; at the top of the page, the inspection overdue (4 years after March 2021)");
     const thisYear = String(new Date().getFullYear());
     const choices = await page.locator("select[name=statsPeriod] option").allInnerTexts();
     assert(choices[0] === "Ultimi 12 mesi" && choices.includes(thisYear), "the spending's period: last 12 months by default, then the years: " + choices.join(", "));
@@ -178,9 +181,15 @@ async function main() {
     await addEntry({ kind: "km", date: day(-5), km: 9000 });
     assert(await page.getByText(/Attenzione: 9\.?000 km dopo 11\.800 km/).isVisible(), "a mileage lower than the one before (by date) is flagged");
     await addEntry({ kind: "note", date: "2020-06-01", km: 100 });
+    // The new entry's button stays on the screen wherever the page is.
+    for (const y of [0, 900, 1800]) {
+      await page.evaluate((top) => window.scrollTo(0, top), y);
+      const b = await page.getByRole("button", { name: "Nuova voce" }).boundingBox();
+      if (y < await page.evaluate(() => document.getElementById("manage").getBoundingClientRect().top + window.scrollY - window.innerHeight)) assert(b && b.y > 0 && b.y + b.height <= await page.evaluate(() => window.innerHeight), "\"New entry\" is on the screen, page scrolled by " + y);
+    }
     const story2 = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
     assert(story2.includes("Questa voce ha una data precedente all'immatricolazione: controllala."), "an entry dated before the registration is flagged: " + story2.slice(-300));
-    assert((await page.locator(".tiles").first().innerText()).replace(/\s+/g, " ").match(/1\.?000 km percorsi da quando è tua/) !== null, "a flagged entry does not change the statistics");
+    assert((await carTiles(page)).match(/1\.?000 km percorsi da quando è tua/) !== null, "a flagged entry does not change the statistics");
     // A photo of the receipt: re-encoded on the device without its hidden data, encrypted, shown back in the story.
     const zlib = require("zlib");
     const pngChunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32 ? zlib.crc32(td) >>> 0 : 0); return Buffer.concat([len, td, crc]); };
@@ -219,7 +228,7 @@ async function main() {
     await page.getByRole("button", { name: "Conferma e sigilla" }).click();
     await page.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 });
     await page.locator(".entries").waitFor();
-    assert(sent.length === sentBefore + 1 && (await page.getByText("AB999ZZ").isVisible()) && (await page.getByRole("heading", { name: "Fiat Panda 1.2 Easy" }).isVisible()), "the new version is sealed (one operation) and shown");
+    assert(sent.length === sentBefore + 1 && (await page.getByText("AB999ZZ").first().isVisible()) && (await page.getByRole("heading", { name: "Fiat Panda 1.2 Easy" }).isVisible()), "the new version is sealed (one operation) and shown");
     assert(await page.getByText("Scheda aggiornata").isVisible(), "the story keeps the update");
 
     // The same car again: the review says it is already in the logbook.
@@ -238,6 +247,7 @@ async function main() {
     await page.getByRole("button", { name: "Indietro" }).click();
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
     await page.locator(".entries").waitFor();
+    await openAll(page);
     await page.screenshot({ path: path.join(SHOTS, "app-car.png"), fullPage: true });
 
     // Coming back: the session stays, the key asks for the password.
@@ -340,6 +350,7 @@ async function main() {
     assert(panda && ethers.getAddress(await vehicles.tokenOwnerOf(panda)) === buyerAddr && buyerSent.length === 2, "received: the car is the buyer's (acceptance, then the details with the buyer's key alone)");
     await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.locator(".entries").waitFor();
+    await openAll(buyer);
     const prevTags = await buyer.locator(".entries .tag", { hasText: "Proprietario precedente" }).count();
     assert(prevTags >= 5 && await buyer.getByText("Pieno prima del viaggio").isVisible(), "the buyer reads the story, the earlier owner's entries marked as such: " + prevTags);
     await buyer.locator(".entries img.thumb.ready").first().waitFor({ timeout: 30000 });
@@ -364,7 +375,7 @@ async function main() {
         "after the handover the seller still opens what they wrote, never what the buyer writes next (nor the buyer's details): keys " + Object.keys(sellerKeys).join(","));
     }
     const buyerDetails = (await buyer.locator(".details").first().innerText()).replace(/\s+/g, " ");
-    const buyerTiles = (await buyer.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
+    const buyerTiles = (await carTiles(buyer));
     assert(/Usata, dal .* con 12\.150 km/.test(buyerDetails) && !/da quando è tua/.test(buyerTiles) && /12\.150 km/.test(await buyer.locator(".entries").innerText()),
       "for the buyer the car is used from the handover, at its km: the seller's km and spending are not theirs: " + buyerDetails + " | " + buyerTiles);
     await page.goto(url);
@@ -408,16 +419,18 @@ async function main() {
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
     await buyer.getByRole("button", { name: /Fiat 500/ }).click();
     await buyer.locator(".entries").waitFor();
+    await openAll(buyer);
     const story500 = (await buyer.locator(".entries").innerText()).replace(/\s+/g, " ");
     assert(story500.includes("2 voci del proprietario precedente") && !story500.includes("Nota privata del venditore"), "without the entries: the buyer sees how many, not what they say: " + story500.slice(0, 160));
-    assert(story500.includes("Passaggio di proprietà") && story500.includes("Offerta a un altro account") && await buyer.getByText("Libretto di un privato").isVisible(), "the story names the offer and the change of owner; the car is a private owner's logbook, not \"created by you\"");
+    assert(story500.includes("Passaggio di proprietà") && story500.includes("Offerta a un altro account") && await buyer.getByText("Libretto di un privato").first().isVisible(), "the story names the offer and the change of owner; the car is a private owner's logbook, not \"created by you\"");
     await buyer.screenshot({ path: path.join(SHOTS, "app-received.png"), fullPage: true });
 
     // The buyer moves the Panda to another account of theirs: the first owner's account stands in for it.
-    const tilesOf = async (pg) => (await pg.locator(".tiles").first().innerText()).replace(/\s+/g, " ");
+    const tilesOf = carTiles;
     await buyer.getByRole("button", { name: /Torna alle auto|Le mie auto/ }).first().click();
     await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.locator(".entries").waitFor();
+    await openAll(buyer);
     const before = await tilesOf(buyer);
     await buyer.getByRole("button", { name: "Sposta su un altro mio account" }).click();
     assert(await buyer.locator("input[name=withEntries]").count() === 0, "moving to one's other account: no choice about the entries, all of them move");
@@ -446,9 +459,11 @@ async function main() {
     await buyer.screenshot({ path: path.join(SHOTS, "app-passed.png"), fullPage: true });
     await page.getByRole("button", { name: /Fiat Panda/ }).click();
     await page.locator(".entries").waitFor();
+    await openAll(page);
     const movedStory = (await page.locator(".entries").innerText()).replace(/\s+/g, " ");
-    const movedDetails = (await page.locator(".details").first().innerText()).replace(/\s+/g, " ");
-    assert(await tilesOf(page) === before && movedDetails === buyerDetails, "after the move the way it came to its owner and the statistics are unchanged: " + movedDetails);
+    const movedAll = (await page.locator(".details").first().innerText()).replace(/\s+/g, " ");
+    const without = (x) => x.replace(/ Libretto .*$/, ""), movedDetails = without(movedAll);
+    assert(await tilesOf(page) === before && movedDetails === without(buyerDetails), "after the move the way it came to its owner and the statistics are unchanged: " + movedDetails);
     assert(movedStory.includes("Voce del nuovo proprietario") && movedStory.includes("Pieno prima del viaggio") && !movedStory.includes("Non te le ha passate"), "the whole story moves, across the keys of both owners");
     assert(/Cambio di account/.test(movedStory) && (movedStory.match(/Passaggio di proprietà/g) || []).length === 1, "the story says change of account, not another change of owner");
     assert(await page.locator(".entries li", { hasText: "Voce del nuovo proprietario" }).locator(".tag").count() === 0, "the entries written from the other account are the owner's own");
@@ -472,6 +487,7 @@ async function main() {
     await buyer.getByText("Fatto: l'auto è nel tuo libretto.").waitFor({ timeout: 60000 });
     await buyer.getByRole("button", { name: /Fiat Panda/ }).click();
     await buyer.locator(".entries").waitFor();
+    await openAll(buyer);
     const resold = (await buyer.locator(".entries").innerText()).replace(/\s+/g, " ");
     assert(resold.includes("Pieno prima del viaggio") && resold.includes("Voce del nuovo proprietario") && resold.includes("Cambio di account") && (resold.match(/Passaggio di proprietà/g) || []).length === 2,
       "sold after a move: the buyer reads the whole story, with two changes of owner and one of account");

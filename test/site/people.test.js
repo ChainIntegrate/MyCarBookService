@@ -50,4 +50,13 @@ describe("people who use a car (site/app/people.js)", () => {
     expect(P.readingAbove(readings, { date: "2026-11-01", km: 11000 })).to.equal(null);
     expect(P.readingAbove(readings, { date: "2026-12-10", km: 12100 })).to.equal(null);
   });
+
+  it("a car moved between accounts of the same owner is still one they added themselves", () => {
+    const moved = { moved: "2026-12-29T10:00:00Z", movedFrom: ["0xA"] };
+    expect(P.addedBy("0xA", {}, "0xA")).to.equal("own");
+    expect(P.addedBy("0xA", moved, "0xB")).to.equal("moved");
+    expect(P.addedBy("0xA", { ...moved, moved: undefined }, "0xB")).to.equal("other"); // offered, not yet confirmed as one's own
+    expect(P.addedBy("0xC", moved, "0xB")).to.equal("other"); // added by an earlier owner, then moved
+    expect(P.addedBy("0xA", null, "0xB")).to.equal("other");
+  });
 });

@@ -65,6 +65,7 @@ const st = {
   msg: null,
   busy: null,
   sellMove: false, // the offer goes to another account of the same owner
+  folds: {}, storyAll: false, // the parts of the page the client opened
   drafts: {}, // what the client typed in each view's form, kept across messages and redraws
   shown: null, // the view on screen
 };
@@ -94,6 +95,15 @@ function h(tag, attrs, ...children) {
 /** A value in a list of details: a code (VIN, plate) stays on one line and in fixed-width type, any other text wraps. */
 const dd = (v) => h("dd", { class: /^[A-Z0-9-]{5,17}$/.test(String(v)) ? "code" : null }, String(v));
 const btn = (label, onclick, cls = "") => h("button", { type: "button", class: cls, onclick, disabled: st.busy ? true : null }, label);
+/** The page's icon button that reads it again; its name is the word "Refresh". */
+const refreshBtn = () => h("button", { type: "button", class: "ghost icon", "aria-label": t().refresh, title: t().refresh, disabled: st.busy ? true : null, onclick: () => { st.msg = null; refresh(); } }, h("span", { "aria-hidden": "true" }, "↻"));
+/** The button for the most frequent act; `about` (an element's id) says to a screen reader which car it is for. */
+const newEntryBtn = (onclick, about) => h("button", { type: "button", class: "primary wide", "aria-describedby": about, disabled: st.busy ? true : null, onclick }, h("span", { "aria-hidden": "true" }, "+ "), t().newEntry);
+const startEntry = () => { st.msg = null; st.photos = []; st.view = "entry"; render(); };
+/** On the car's page it stays at the bottom of the screen while the page scrolls. */
+const entryBar = () => h("div", { class: "entry-bar" }, newEntryBtn(startEntry));
+/** A part of the page closed until asked for; it stays as it was left when the page is drawn again. */
+const fold = (key, title, ...children) => h("details", { class: "fold", open: st.folds[key] ? true : null, ontoggle: (e) => { st.folds[key] = e.target.open; } }, h("summary", {}, title), h("div", { class: "fold-in" }, children));
 const field = (label, attrs, hint) => h("label", {}, label, h("input", attrs), hint ? h("span", { class: "hint" }, hint) : null);
 /** The eye on a password's button: open, or crossed out while the password is readable. */
 function eye(crossed) {
@@ -572,15 +582,16 @@ async function offeredToMe() {
   return out;
 }
 
-async function openCar(tokenId) {
-  if (!st.car || st.car.tokenId !== tokenId) st.statsPeriod = "last12";
+async function openCar(tokenId, view = "car") {
+  if (!st.car || st.car.tokenId !== tokenId) { st.statsPeriod = "last12"; st.storyAll = false; }
   busy(t().loading);
   try {
     const car = await readCar(tokenId, true);
     await loadPeople(car);
     await loadMine();
     st.car = car;
-    st.view = "car";
+    st.photos = view === "entry" ? [] : st.photos;
+    st.view = view === "entry" && !car.key ? "car" : view;
     st.busy = null;
     render();
   } catch (e) { say(errorText(e)); }
@@ -788,8 +799,8 @@ async function refuseWaiting(e) {
 }
 
 /** Another owner's car, for who uses it: its story when they were given it, otherwise its card; and their own entries. */
-async function openUse(tokenId) {
-  if (!st.car || st.car.tokenId !== tokenId) st.statsPeriod = "last12";
+async function openUse(tokenId, view = "car") {
+  if (!st.car || st.car.tokenId !== tokenId) { st.statsPeriod = "last12"; st.storyAll = false; }
   busy(t().loading);
   try {
     await loadMine();
@@ -803,7 +814,8 @@ async function openUse(tokenId) {
     car.mine = (await Promise.all(u.entries.map(async (e) => ({ ...e, ...((await P.openPending(fromB64(e.file), st.privateKey, st.keyRecord.publicKey)) || { entry: null }) }))))
       .filter((e) => !(car.key && (e.status === "sealed" || sealed.has(e.id)))).reverse(); // sealed ones are in the story
     st.car = car;
-    st.view = "car";
+    st.photos = view === "entry" ? [] : st.photos;
+    st.view = view;
     st.busy = null;
     render();
   } catch (e) { say(errorText(e)); }
@@ -1293,27 +1305,37 @@ function statusTag(car) {
   if (car.status === 2) return h("span", { class: "tag off" }, tx.replaced);
   if (car.status === 3) return h("span", { class: "tag warn" }, tx.disputed);
   if (car.issuerRole) return h("span", { class: "tag ok" }, tx.certified);
-  return h("span", { class: "tag" }, car.issuer === st.account ? tx.ownCar : tx.privateCar);
+  return h("span", { class: "tag" }, originText(car));
+}
+/** Who added the car: this account, another one of the same owner (it then moved here), or an earlier owner. */
+function originText(car) {
+  const tx = t();
+  return { own: tx.ownCar, moved: tx.ownCarMoved, other: tx.privateCar }[P.addedBy(car.issuer, car.details, st.account)];
 }
 const carName = (car) => (car.details ? [car.details.make, car.details.model, car.details.trim].filter(Boolean).join(" ") : t().unreadable);
 
+/** A car of a list: its name opens it, the button below starts a new entry on it. */
+const carCard = (id, open, entry, cls, ...inside) => h("li", { class: "car-card" + cls },
+  h("button", { type: "button", class: "car", onclick: open }, inside, h("span", { class: "go", "aria-hidden": "true" }, "›")),
+  entry ? newEntryBtn(entry, id) : null);
 function viewCars() {
   const tx = t();
   const max = st.me && st.me.carLimit;
   return h("section", {},
-    h("div", { class: "row" }, h("h2", {}, tx.myCars), h("div", { class: "row-actions" }, btn(tx.refresh, () => { st.msg = null; refresh(); }, "ghost small"), btn(tx.addCar, () => { st.msg = null; st.view = "add"; render(); }, "primary small"))),
-    h("p", { class: "dim small" }, tx.carsCount(st.cars.length, max)),
+    h("div", { class: "row" }, h("h2", {}, tx.myCars), refreshBtn()),
     st.cars.length
-      ? h("ul", { class: "cars" }, st.cars.map((c) => h("li", {}, h("button", { type: "button", class: "car", onclick: () => openCar(c.tokenId) },
-          h("span", { class: "car-name" }, carName(c)),
+      ? h("ul", { class: "cars" }, st.cars.map((c) => carCard("car-" + c.tokenId, () => openCar(c.tokenId), c.key ? () => { st.msg = null; openCar(c.tokenId, "entry"); } : null, "",
+          h("span", { class: "car-name", id: "car-" + c.tokenId }, carName(c)),
           h("span", { class: "car-sub" }, c.details ? [c.details.year, c.details.plate].filter(Boolean).join(" · ") : ""),
-          h("span", { class: "tags" }, statusTag(c), st.toConfirm[c.tokenId] ? h("span", { class: "tag warn" }, tx.waitingCount(st.toConfirm[c.tokenId])) : null)))))
+          h("span", { class: "tags" }, st.toConfirm[c.tokenId] ? h("span", { class: "tag warn" }, tx.waitingCount(st.toConfirm[c.tokenId])) : null, statusTag(c)))))
       : h("p", { class: "empty" }, tx.noCars),
+    btn(tx.addCar, () => { st.msg = null; st.view = "add"; render(); }, (st.cars.length ? "ghost" : "primary") + " wide"),
     (st.offered || []).length ? h("div", { class: "offered" }, h("h3", {}, tx.offeredToYou),
       h("ul", { class: "cars" }, st.offered.map((c) => h("li", {}, h("button", { type: "button", class: "car offer", onclick: () => openReceive(c.tokenId) },
         h("span", { class: "car-name" }, carName(c)), h("span", { class: "car-sub" }, tx.offeredHint), statusTag(c)))))) : null,
     viewUses(),
-    st.myProfile ? h("div", { class: "my-name" }, h("span", { class: "dim small" }, tx.yourName), profileChip(st.myProfile, h("small", {}, tx.yourNameHint))) : null);
+    st.myProfile ? h("div", { class: "my-name" }, h("span", { class: "dim small" }, tx.yourName), profileChip(st.myProfile, h("small", {}, tx.yourNameHint))) : null,
+    h("p", { class: "dim small" }, tx.carsCount(st.cars.length, max)));
 }
 
 const useName = (u) => [u.card.make, u.card.model, u.card.trim].filter(Boolean).join(" ") || t().aCar;
@@ -1325,7 +1347,12 @@ function viewUses() {
     h("span", { class: "car-name" }, useName(u)), h("span", { class: "car-sub" }, [u.card.plate, tx.carOf(u.ownerProfile.tag)].filter(Boolean).join(" · ")), sub));
   return [
     invites.length ? h("div", { class: "offered" }, h("h3", {}, tx.invites), h("ul", { class: "cars" }, invites.map((u) => one(u, " offer", () => { st.msg = null; st.invite = u; st.view = "invite"; render(); }, h("span", { class: "tag" }, tx.inviteHint))))) : null,
-    active.length ? h("div", { class: "offered used" }, h("h3", {}, tx.carsYouUse), h("ul", { class: "cars" }, active.map((u) => { const n = u.entries.filter((e) => e.status === "pending").length; return one(u, "", () => { st.msg = null; openUse(u.tokenId); }, n ? h("span", { class: "tag warn" }, tx.yoursWaiting(n)) : null); }))) : null,
+    active.length ? h("div", { class: "offered used" }, h("h3", {}, tx.carsYouUse), h("ul", { class: "cars" }, active.map((u) => {
+      const n = u.entries.filter((e) => e.status === "pending").length, id = "use-" + u.tokenId;
+      return carCard(id, () => { st.msg = null; openUse(u.tokenId); }, () => { st.msg = null; openUse(u.tokenId, "entry"); }, "",
+        h("span", { class: "car-name", id }, useName(u)), h("span", { class: "car-sub" }, [u.card.plate, tx.carOf(u.ownerProfile.tag)].filter(Boolean).join(" · ")),
+        n ? h("span", { class: "tag warn" }, tx.yoursWaiting(n)) : null);
+    }))) : null,
     st.minePending ? h("p", { class: "dim small" }, tx.usesUnavailable) : null];
 }
 
@@ -1352,19 +1379,25 @@ function entryLines(e) {
 }
 
 /** On the owner's page of a car: the key to renew, the entries to confirm, who uses it. */
+/** What asks for the owner's attention: who can read the car and should not (or the other way round), and the entries to confirm. */
+function viewToConfirm(c) {
+  const tx = t();
+  if (c.peopleFailed || !c.people || !c.key || !c.details) return null;
+  return [
+    c.access && (c.access.extra || c.access.missing) ? h("div", { class: "pending" }, h("p", {}, c.access.extra ? tx.accessExtra : tx.accessMissing), btn(tx.accessFix, fixAccess, "ghost small")) : null,
+    c.waiting.length ? h("section", { class: "waiting" }, h("h3", {}, tx.waitingTitle(c.waiting.length)),
+      h("ul", { class: "entries" }, c.waiting.map((e) => h("li", {}, h("span", { class: "tag" }, tx.addedBy(e.profile.tag)), entryLines(e),
+        h("div", { class: "row-actions" }, e.entry ? btn(tx.checkIt, () => reviewWaiting(e), "primary small") : null, btn(tx.refuse, () => refuseWaiting(e), "ghost small")))))) : null];
+}
 function viewPeople(c) {
   const tx = t();
   if (c.peopleFailed) return h("p", { class: "dim small" }, tx.peopleUnavailable);
   if (!c.people || !c.key || !c.details) return null;
   const offered = c.pending !== ZERO_ADDRESS;
   return [
-    c.access && (c.access.extra || c.access.missing) ? h("div", { class: "pending" }, h("p", {}, c.access.extra ? tx.accessExtra : tx.accessMissing), btn(tx.accessFix, fixAccess, "ghost small")) : null,
-    c.waiting.length ? h("section", { class: "waiting" }, h("h3", {}, tx.waitingTitle(c.waiting.length)),
-      h("ul", { class: "entries" }, c.waiting.map((e) => h("li", {}, h("span", { class: "tag" }, tx.addedBy(e.profile.tag)), entryLines(e),
-        h("div", { class: "row-actions" }, e.entry ? btn(tx.checkIt, () => reviewWaiting(e), "primary small") : null, btn(tx.refuse, () => refuseWaiting(e), "ghost small")))))) : null,
-    c.people.length ? h("section", { class: "users" }, h("h3", {}, tx.peopleTitle),
+    c.people.length ? h("section", { class: "users" }, h("h3", { class: "part" }, tx.peopleTitle),
       h("ul", { class: "people" }, c.people.map((p) => h("li", { class: "person-row" }, profileChip(p.profile, h("small", {}, [p.scope === "story" ? tx.scopeStory : tx.scopeOwn, p.status === "invited" ? tx.notAccepted : null].filter(Boolean).join(" · "))),
-        h("div", { class: "row-actions" }, offered ? null : btn(p.scope === "story" ? tx.toOwn : tx.toStory, () => changeScope(p), "link small"), btn(tx.removePerson, () => removePerson(p), "link small")))))) : null];
+        h("div", { class: "row-actions" }, offered ? null : btn(p.scope === "story" ? tx.toOwn : tx.toStory, () => changeScope(p), "ghost small"), btn(tx.removePerson, () => removePerson(p), "ghost small")))))) : null];
 }
 
 function viewShare() {
@@ -1400,25 +1433,43 @@ function viewReviewShare(r) {
 function viewMine(c) {
   const tx = t(), u = c.use;
   const tag = { pending: ["warn", tx.statePending], sealed: ["ok", tx.stateSealed], refused: ["off", tx.stateRefused] };
+  if (c.key && !c.mine.length) return null; // nothing waiting: the story below has the rest
   return h("section", { class: "waiting" },
-    h("div", { class: "row" }, h("h3", {}, c.key ? tx.mineWaiting : tx.mineTitle), btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small")),
+    h("h3", {}, c.key ? tx.mineWaiting : tx.mineTitle),
     c.mine.length ? h("ul", { class: "entries" }, c.mine.map((e) => h("li", {}, h("span", { class: "tag " + tag[e.status][0] }, tag[e.status][1]), entryLines(e),
       e.status === "sealed" ? null : h("div", { class: "row-actions" }, btn(e.status === "pending" ? tx.withdraw : tx.clearIt, () => withdrawEntry(e), "ghost small")))))
-      : h("p", { class: "empty" }, c.key ? tx.mineNoneWaiting : tx.mineNone(u.ownerProfile.tag)));
+      : h("p", { class: "empty" }, tx.mineNone(u.ownerProfile.tag)));
 }
 /** The car of who sees only their own entries (or whose story is not ready). */
 function viewUse() {
   const tx = t(), c = st.car, d = c.use.card;
-  const rows = [[tx.plate.replace(/ \(.*\)$/, ""), d.plate], [tx.latestKm, Number.isInteger(d.km) ? tx.lastKm(d.km) : ""]].filter((r) => r[1]);
-  return h("section", {}, useHead(c, useName(c.use)),
+  return h("section", { class: "car-page" }, carHead(c, useName(c.use), d.plate, d.km),
     c.storyMissing ? h("p", { class: "warn small" }, tx.storyMissing) : null,
-    rows.length ? h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])) : null,
-    viewMine(c), btn(tx.leave, leaveCar, "link"));
+    viewMine(c), btn(tx.leave, leaveCar, "ghost wide leave"), entryBar());
 }
-const useHead = (c, name) => [
-  h("div", { class: "row" }, btn("← " + t().backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"), btn(t().refresh, () => { st.msg = null; refresh(); }, "ghost small")),
-  h("div", { class: "row" }, h("h2", {}, name), h("span", { class: "tag" }, t().carOf(c.use.ownerProfile.tag))),
-  h("p", { class: "dim small" }, t().useLead(c.use.ownerProfile.tag))];
+/** The top of a car's page: its name, plate and latest km; whose it is, for who uses it; the way to "Manage the car". */
+function carHead(c, name, plate, km) {
+  const tx = t(), owner = c.use ? c.use.ownerProfile.tag : null;
+  return [
+    h("div", { class: "row" }, btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"),
+      h("div", { class: "head-actions" }, c.key && c.details && !owner ? btn(tx.manageShort, () => { document.getElementById("manage").scrollIntoView({ behavior: "smooth" }); }, "link") : null, refreshBtn())),
+    h("h2", { class: "car-title" }, name),
+    h("p", { class: "car-facts" }, [plate, Number.isInteger(km) ? tx.lastKm(km) : null].filter(Boolean).join(" · ")),
+    owner ? h("p", { class: "dim small" }, h("span", { class: "tag" }, tx.carOf(owner)), " ", tx.useLead(owner)) : c.status === 2 || c.status === 3 || c.issuerRole ? h("p", {}, statusTag(c)) : null];
+}
+/** The rare acts, together at the end of the page; selling apart from the others. */
+function viewManage(c) {
+  const tx = t();
+  const go = (view, extra) => () => { st.msg = null; st.sellResults = []; st.sellChosen = null; if (extra) extra(); st.view = view; render(); };
+  const row = (label, hint, onclick) => h("button", { type: "button", class: "manage-row", disabled: st.busy ? true : null, onclick }, h("span", {}, h("b", {}, label), h("small", {}, hint)), h("span", { class: "go", "aria-hidden": "true" }, "›"));
+  const free = c.pending === ZERO_ADDRESS;
+  return h("section", { class: "manage", id: "manage" }, h("h3", {}, tx.manage),
+    h("div", { class: "manage-box" },
+      row(tx.editDetails, tx.editDetailsHint, go("editCar")),
+      free && c.people ? row(tx.share, tx.shareHint, go("share", () => { delete st.drafts.share; })) : null,
+      free ? row(tx.move, tx.moveHint, go("sell", () => { st.sellMove = true; delete st.drafts.sell; })) : null),
+    free ? h("div", { class: "manage-box" }, row(tx.sell, tx.sellHint, go("sell", () => { st.sellMove = false; delete st.drafts.sell; }))) : null);
+}
 
 /**
  * How the car came to its owner (details.since): new (0 km at the registration) or used (the purchase's date and
@@ -1483,7 +1534,7 @@ function viewCar() {
   const c = st.car;
   if (c.use && !c.key) return viewUse();
   const d = c.details || {};
-  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year], [c.use ? tx.sinceTitleOther : tx.sinceTitle, sinceText(d.since)]].filter((r) => r[1]);
+  const rows = [[tx.vin.replace(/ \(.*\)$/, ""), d.vin], [tx.plate.replace(/ \(.*\)$/, ""), d.plate], d.registered ? [tx.registered, fmtDate(d.registered)] : [tx.year, d.year], [c.use ? tx.sinceTitleOther : tx.sinceTitle, sinceText(d.since)], c.use || c.unreadable ? [] : [tx.logbook, c.issuerRole ? tx.certified : originText(c)]].filter((r) => r[1]);
   // The registration, from the car's details (not a sealed entry), at its place in the story.
   // Entries of an earlier owner that were not handed over: one line, not one unreadable box each.
   const hidden = c.entries.filter((e) => !e.data && e.previous);
@@ -1496,22 +1547,21 @@ function viewCar() {
   for (const u of c.updates || []) story.push({ update: true, kind: u.kind, data: { date: u.date }, blockNumber: u.blockNumber });
   const day = (e) => (e.data && e.data.date) || "9999-12-31";
   story.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : (a.blockNumber || 0) - (b.blockNumber || 0)));
-  return h("section", {},
-    c.use ? useHead(c, carName(c)) : [
-      h("div", { class: "row" }, btn("← " + tx.backToCars, () => { st.msg = null; st.view = "cars"; loadCars(); }, "link"), btn(tx.refresh, () => { st.msg = null; refresh(); }, "ghost small")),
-      h("div", { class: "row" }, h("h2", {}, carName(c)), statusTag(c))],
-    c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)])),
-    c.key && c.details && !c.use ? h("div", { class: "car-actions" },
-      btn(tx.editDetails, () => { st.msg = null; st.view = "editCar"; render(); }, "link"),
-      c.pending === ZERO_ADDRESS ? btn(tx.sell, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.sellMove = false; delete st.drafts.sell; st.view = "sell"; render(); }, "link") : null,
-      c.pending === ZERO_ADDRESS ? btn(tx.move, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; st.sellMove = true; delete st.drafts.sell; st.view = "sell"; render(); }, "link") : null,
-      c.pending === ZERO_ADDRESS && c.people ? btn(tx.share, () => { st.msg = null; st.sellResults = []; st.sellChosen = null; delete st.drafts.share; st.view = "share"; render(); }, "link") : null) : null,
-    c.use ? viewMine(c) : viewPeople(c),
+  // The latest entries first; the rest of the story on request (the updates of the details do not count).
+  const LATEST = 5;
+  const latest = story.slice().reverse();
+  let shown = 0;
+  const cut = st.storyAll ? -1 : latest.findIndex((e) => !e.update && ++shown > LATEST);
+  const last = lastDated(c);
+  return h("section", { class: "car-page" },
+    carHead(c, carName(c), d.plate, last ? last.km : null),
+    c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : null,
+    c.use ? viewMine(c) : viewToConfirm(c),
     c.pending !== ZERO_ADDRESS && !c.use ? h("div", { class: "pending" }, h("p", {}, tx.offerPending(c.pending)), btn(tx.cancelOffer, cancelOffer, "ghost small")) : null,
-    c.key ? viewStats(c) : null,
-    h("div", { class: "row" }, h("h3", {}, tx.story), c.key && !c.use ? btn(tx.newEntry, () => { st.msg = null; st.photos = []; st.view = "entry"; render(); }, "primary small") : null),
+    c.key ? viewInspection(c) : null,
+    h("h3", { class: "part" }, tx.story),
     story.length
-      ? h("ul", { class: "entries" }, story.slice().reverse().map((e) => h("li", { class: e.registration || e.purchase ? "registration" : null },
+      ? h("ul", { class: "entries story" }, (cut < 0 ? latest : latest.slice(0, cut)).map((e) => h("li", { class: e.update ? "thin" : e.registration || e.purchase ? "registration" : null },
           e.update
             ? [h("div", { class: "entry-head" }, h("b", {}, { offered: tx.versionOffered, received: tx.versionReceived, moved: tx.versionMoved, access: tx.versionAccess }[e.kind] || tx.detailsUpdated), h("span", { class: "dim" }, fmtDate(e.data.date))),
                handover && e.kind === "received" && e.data.date === d.since.date ? h("div", { class: "entry-km" }, tx.lastKm(Number(d.since.km))) : null,
@@ -1527,7 +1577,7 @@ function viewCar() {
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.previousHidden(e.count)), h("span", { class: "dim" }, "")), h("p", { class: "dim small" }, tx.previousHiddenNote)]
             : e.data
             ? [e.previous ? h("span", { class: "tag" }, tx.previousOwner) : null, e.data.by && typeof e.data.by.tag === "string" ? h("span", { class: "tag by" }, tx.addedBy(e.data.by.tag)) : null, h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
-               h("div", { class: "entry-km" }, tx.lastKm(Number(e.data.km)), " ", e.sealOk ? h("span", { class: "seal ok", title: tx.kmOk }, "✓ " + tx.kmOk) : h("span", { class: "seal bad" }, tx.kmBad)),
+               h("div", { class: "entry-km" }, tx.lastKm(Number(e.data.km)), " ", e.sealOk ? h("span", { class: "seal ok", title: tx.kmOkHint }, "✓ " + tx.kmOk) : h("span", { class: "seal bad" }, tx.kmBad)),
                e.data.kind === "start" ? h("p", { class: "dim small" }, tx.startNote) : null,
                e.down ? h("p", { class: "warn small" }, tx.kmDown(e.down, Number(e.data.km))) : null,
                e.beforeRegistration ? h("p", { class: "warn small" }, tx.beforeRegistration) : null,
@@ -1536,7 +1586,11 @@ function viewCar() {
                Array.isArray(e.data.photos) && e.data.photos.length ? h("div", { class: "thumbs" }, e.data.photos.map((p) => h("img", { alt: "", class: "thumb", "data-ref": p.ref, "data-hash": p.hash, "data-kid": e.kid || c.kid, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null]
             : h("span", { class: "dim" }, tx.unreadable))))
       : h("p", { class: "empty" }, tx.noEntries),
-    c.use ? btn(tx.leave, leaveCar, "link") : null);
+    cut < 0 ? null : btn(tx.wholeStory, () => { st.storyAll = true; render(); }, "ghost wide"),
+    c.key ? viewStats(c) : null,
+    rows.length ? fold("details", tx.carData, h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)]))) : null,
+    c.use ? btn(tx.leave, leaveCar, "ghost wide leave") : [viewPeople(c), c.key && c.details ? viewManage(c) : null],
+    c.key ? entryBar() : null);
 }
 
 /** What will be sealed, before the account is asked: every value, what stays encrypted, what becomes public. */
@@ -1776,6 +1830,13 @@ function chartKinds(byKind) {
 
 const { KINDS } = P;
 
+/** An inspection already due goes to the top of the page; one still ahead is among the statistics. */
+function viewInspection(car) {
+  const tx = t(), d = car.details || {};
+  const s = carStats(car.entries, { registered: d.registered, since: d.since });
+  return s.nextInspection && s.inspectionOverdue ? h("div", { class: "alert" }, h("b", {}, tx.inspectionAlert(fmtMonth(s.nextInspection))), h("p", { class: "dim small" }, tx.inspectionNote)) : null;
+}
+/** Four figures at a glance; all the others, the charts and the spending by period open on request. */
 function viewStats(car) {
   const tx = t();
   const registered = car.details && car.details.registered;
@@ -1788,18 +1849,18 @@ function viewStats(car) {
   const kind = KINDS.includes(st.statsKind) ? st.statsKind : "all";
   const s = carStats(car.entries, { period, kind, registered, since });
   const tiles = [
-    s.kmDriven > 0 ? [tx.num(s.kmDriven), s.origin ? (st.car.use ? tx.kmDrivenOther : tx.kmDrivenOwned) : tx.kmDriven] : null,
-    s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
-    s.kmPerYear ? [tx.num(s.kmPerYear), tx.kmPerYear] : null,
-    s.kmPerYearOwned ? [tx.num(s.kmPerYearOwned), st.car.use ? tx.kmPerYearOther : tx.kmPerYearOwned] : null,
     s.spentTotal > 0 ? [tx.money(s.spentTotal), tx.spentTotal] : null,
-    s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
     s.costPerKm ? [tx.money(s.costPerKm), tx.costPerKm] : null,
-    s.pricePerLitre ? [tx.money(s.pricePerLitre), tx.pricePerLitre] : null,
     s.consumption ? [`${tx.num(s.consumption, 1)} l/100 km`, tx.consumption] : null,
-    s.nextInspection ? [fmtMonth(s.nextInspection), s.inspectionOverdue ? tx.inspectionOverdue : tx.nextInspection, s.inspectionOverdue ? "warn" : ""] : null,
+    s.kmPerMonth ? [tx.num(s.kmPerMonth), tx.kmPerMonth] : null,
+    s.kmDriven > 0 ? [tx.num(s.kmDriven), s.origin ? (car.use ? tx.kmDrivenOther : tx.kmDrivenOwned) : tx.kmDriven] : null,
+    s.kmPerYear ? [tx.num(s.kmPerYear), tx.kmPerYear] : null,
+    s.kmPerYearOwned ? [tx.num(s.kmPerYearOwned), car.use ? tx.kmPerYearOther : tx.kmPerYearOwned] : null,
+    s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
+    s.pricePerLitre ? [tx.money(s.pricePerLitre), tx.pricePerLitre] : null,
+    s.nextInspection && !s.inspectionOverdue ? [fmtMonth(s.nextInspection), tx.nextInspection] : null,
   ].filter(Boolean);
-  const tileList = (list) => h("div", { class: "tiles" }, list.map(([n, label, cls]) => h("div", { class: "tile " + (cls || "") }, h("b", {}, n), h("span", {}, label))));
+  const tileList = (list, cls = "") => h("div", { class: "tiles " + cls }, list.map(([n, label]) => h("div", { class: "tile" }, h("b", {}, n), h("span", {}, label))));
   const km = chartKm(s.track);
 
   // The period: the last 12 months, a year with spending, or dates of the owner's choice; and a kind, or all.
@@ -1823,15 +1884,17 @@ function viewStats(car) {
   const periodCharts = [chartMonths(s.monthly, s.spentPeriod, caption), chartKinds(s.byKind)].filter(Boolean);
 
   return h("section", { class: "stats" },
-    h("h3", {}, tx.stats),
-    tiles.length ? tileList(tiles) : h("p", { class: "empty" }, tx.statsEmpty),
-    tiles.some((x) => x[1] === tx.nextInspection || x[1] === tx.inspectionOverdue) ? h("p", { class: "dim small" }, tx.inspectionNote) : null,
-    km ? h("div", { class: "charts" }, km) : null,
-    s.entries > 1 ? h("div", { class: "period-box" },
-      h("h3", {}, tx.inPeriod, h("span", { class: "dim small" }, ` ${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`)),
-      controls,
-      tileList(periodTiles),
-      h("div", { class: "charts" }, periodCharts)) : null);
+    h("h3", { class: "part" }, tx.stats),
+    tiles.length ? tileList(tiles.slice(0, 4), "car-tiles") : h("p", { class: "empty" }, tx.statsEmpty),
+    tiles.length > 4 || km || s.entries > 1 ? fold("stats", tx.allStats,
+      tiles.length > 4 ? tileList(tiles.slice(4), "car-tiles") : null,
+      s.nextInspection && !s.inspectionOverdue ? h("p", { class: "dim small" }, tx.inspectionNote) : null,
+      km ? h("div", { class: "charts" }, km) : null,
+      s.entries > 1 ? h("div", { class: "period-box" },
+        h("h3", {}, tx.inPeriod, h("span", { class: "dim small" }, ` ${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`)),
+        controls,
+        tileList(periodTiles),
+        h("div", { class: "charts" }, periodCharts)) : null) : null);
 }
 
 function viewEntry() {
@@ -1882,6 +1945,8 @@ function restoreDraft() {
 /** After a successful save: the view's form starts empty next time. */
 const doneWith = (view) => { delete st.drafts[view]; if (st.shown === view) st.shown = null; }; // not saved again on the next redraw
 
+const langBtn = (cls) => btn(t().lang, () => { st.lang = st.lang === "it" ? "en" : "it"; try { localStorage.setItem("cartrace.lang", st.lang); } catch { /* private mode */ } st.msg = null; render(); }, cls);
+
 function render() {
   const tx = t();
   keepDraft();
@@ -1892,7 +1957,7 @@ function render() {
     h("header", { class: "top" },
       h("a", { class: "brand", href: "/" }, h("span", { class: "logo" }, "Car", h("b", {}, "Trace")), h("span", { class: "dim" }, " · " + tx.brandSub)),
       h("div", { class: "top-actions" },
-        btn(tx.lang, () => { st.lang = st.lang === "it" ? "en" : "it"; try { localStorage.setItem("cartrace.lang", st.lang); } catch { /* private mode */ } st.msg = null; render(); }, "ghost small"),
+        st.account ? null : langBtn("ghost small"),
         st.account ? btn(tx.signOut, signOut, "ghost small") : null)),
     st.msg ? h("div", { class: "msg " + st.msg.cls, role: "status" }, st.msg.text) : null,
     h("main", {}, (views[st.view] || viewStart)()),
@@ -1907,6 +1972,7 @@ function render() {
         h("a", { href: st.lang === "en" ? "/en/privacy.html" : "/privacy.html" }, tx.privacy),
         h("a", { href: st.lang === "en" ? "/en/termini.html" : "/termini.html" }, tx.terms),
         h("a", { href: "mailto:info@chainintegrate.it" }, "info@chainintegrate.it")),
+      st.account ? h("p", {}, langBtn("ghost small")) : null,
       h("p", { class: "foot-copy" }, `© ${new Date().getFullYear()} Chain Integrate · ${tx.by} `, h("a", { href: "https://www.linkedin.com/in/simone-cavalletti", rel: "noopener" }, "Simone Cavalletti"), " · ", h("a", { href: "https://www.linkedin.com/company/chainintegrate", rel: "noopener" }, "LinkedIn"))),
   ].filter(Boolean));
   restoreDraft();

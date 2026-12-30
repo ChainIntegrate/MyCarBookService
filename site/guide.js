@@ -41,17 +41,17 @@ module.exports = {
       <p>Il libretto gratuito tiene fino a <strong>10 auto</strong>.</p>`,
 
     gd4t: "4 · Le voci: rifornimenti, lavori, chilometri",
-    gd4: `<p>Apri l'auto e premi "Nuova voce". Scegli il tipo (rifornimento, manutenzione, riparazione, gomme, revisione, solo chilometri, nota), la data e i chilometri del contachilometri; poi, se servono, la spesa, i litri e una nota.</p>
+    gd4: `<p>Premi "Nuova voce" sotto l'auto, in "Le mie auto", oppure nella pagina dell'auto, dove il pulsante resta sempre in fondo allo schermo. Scegli il tipo (rifornimento, manutenzione, riparazione, gomme, revisione, solo chilometri, nota), la data e i chilometri del contachilometri; poi, se servono, la spesa, i litri e una nota.</p>
       <p>Puoi aggiungere fino a <strong>3 foto</strong> (per ora solo immagini, non PDF): lo scontrino, la fattura, il contachilometri. Prima di partire dal telefono vengono ricodificate (perdono posizione, modello del telefono e altri dati nascosti) e cifrate: le vedi tu, e chi riceverà l'auto se gliele passi.</p>
       <p>"Salva la voce" ti mostra il riepilogo; "Conferma e sigilla" la scrive. I chilometri vengono <strong>sigillati</strong>: chi comprerà l'auto potrà verificare che non sono stati abbassati.</p>
       <p><strong>Le voci non si modificano e non si cancellano.</strong> Un errore si corregge aggiungendo un'altra voce: quella sbagliata resta, e CarTrace la segnala da sola se ha chilometri più bassi della voce precedente o una data anteriore all'immatricolazione. Le voci segnalate non contano nelle statistiche.</p>
       <p>Le voci si mettono in ordine di data: puoi aggiungere anche un rifornimento o un tagliando di mesi fa.</p>`,
 
     gd5t: "5 · Correggere la scheda dell'auto",
-    gd5: `<p>Se nella scheda manca qualcosa (la data di immatricolazione, la targa nuova, se l'hai avuta nuova o usata) premi "Modifica la scheda", poi "Controlla le modifiche". Il riepilogo mostra solo ciò che cambia, prima → dopo. Alla conferma viene sigillata una nuova versione; quella precedente resta nella storia.</p>`,
+    gd5: `<p>Se nella scheda manca qualcosa (la data di immatricolazione, la targa nuova, se l'hai avuta nuova o usata) apri l'auto, premi "Gestisci" in alto e "Modifica la scheda", poi "Controlla le modifiche". Il riepilogo mostra solo ciò che cambia, prima → dopo. Alla conferma viene sigillata una nuova versione; quella precedente resta nella storia.</p>`,
 
     gd6t: "6 · Le statistiche",
-    gd6: `<p>Sotto la scheda trovi i conti dell'auto, calcolati sul tuo dispositivo dalle tue voci:</p>
+    gd6: `<p>Nella pagina dell'auto, sotto la storia, trovi i conti principali, calcolati sul tuo dispositivo dalle tue voci. "Tutte le statistiche e i grafici" apre gli altri:</p>
       <ul>
         <li>chilometri percorsi e chilometri all'anno dall'immatricolazione;</li>
         <li>spesa totale, costo al chilometro, prezzo medio al litro e consumo medio;</li>
@@ -64,19 +64,19 @@ module.exports = {
     gd7t: "7 · Vendere o cedere un'auto",
     gd7: `<ol>
         <li>Chi riceve l'auto deve avere un ChainIntegrate Account ed essere entrato in CarTrace almeno una volta, creando la chiave del libretto. In "Le mie auto" vede il nome con cui lo trovi, per esempio <strong>@Mario#e7f1</strong>.</li>
-        <li>Da un dispositivo <strong>amministratore</strong>, apri l'auto e premi "Vendi o cedi". Cerca il nome e scegli il profilo giusto: le quattro lettere dopo il # distinguono due persone con lo stesso nome.</li>
+        <li>Da un dispositivo <strong>amministratore</strong>, apri l'auto, premi "Gestisci" in alto e poi "Vendi o cedi". Cerca il nome e scegli il profilo giusto: le quattro lettere dopo il # distinguono due persone con lo stesso nome.</li>
         <li>Scegli se passare anche le tue voci. Se sì, chi riceve legge tutta la storia con le foto; se no, vede solo quante sono e chi le ha scritte.</li>
         <li>"Controlla l'offerta", poi "Conferma e offri". L'auto resta tua finché l'altro non accetta; fino ad allora puoi premere "Annulla l'offerta". Attenzione: chi riceve l'offerta legge subito la scheda (e le voci, se le passi), anche se poi annulli.</li>
         <li>Chi riceve, anche lui da un dispositivo amministratore, trova l'auto in "Auto offerte a te", ne legge la scheda, indica la data del passaggio e i chilometri alla consegna (già proposti dall'ultima lettura sigillata) e preme "Ricevi l'auto". Per chi la riceve è un'auto usata da quel momento: i suoi chilometri e il suo costo al chilometro partono da lì.</li>
       </ol>
-      <p>Nessuno può mandarti un'auto senza il tuo sì. Se tieni aperta la pagina mentre l'altro account conferma, si aggiorna da sola in circa mezzo minuto; per non aspettare premi "Aggiorna".</p>
+      <p>Nessuno può mandarti un'auto senza il tuo sì. Se tieni aperta la pagina mentre l'altro account conferma, si aggiorna da sola in circa mezzo minuto; per non aspettare premi la freccia ↻ in alto.</p>
       <p><strong>Cambi solo account?</strong> Se l'auto resta tua, usa "Sposta su un altro mio account": passano scheda, voci e foto, e la data e i chilometri di acquisto e le statistiche non cambiano. Prima entra in CarTrace una volta con il nuovo account e crea la chiave del libretto; poi sposta l'auto da quello vecchio e conferma da quello nuovo, tutti e due da un dispositivo amministratore. Nella storia compare "Cambio di account".</p>`,
 
     gd8t: "8 · Far usare l'auto a un'altra persona",
     gd8: `<p>L'auto è tua ma la usa anche qualcun altro? Può aggiungere rifornimenti, spese e foto <strong>con il suo account</strong>. Il tuo account è personale: non darlo a nessuno.</p>
       <ol>
         <li>L'altra persona deve avere il suo ChainIntegrate Account ed essere entrata in CarTrace almeno una volta, creando la chiave del suo libretto.</li>
-        <li>Apri l'auto, premi "Fai usare quest'auto" e cerca il nome della persona.</li>
+        <li>Apri l'auto, premi "Gestisci" in alto, poi "Fai usare quest'auto", e cerca il nome della persona.</li>
         <li>Scegli cosa vede. <strong>"Vede tutta la storia"</strong>: scheda completa, voci, spese, foto e statistiche; ti chiediamo una conferma nella finestra dell'account. <strong>"Vede solo le sue voci"</strong>: marca, modello, targa e ultimi chilometri, più quello che scrive lei; nessuna conferma.</li>
         <li>L'altra persona trova l'invito in "Le mie auto" e lo accetta. Da quel momento l'auto compare tra le "Auto che usi", separata dalle sue.</li>
       </ol>
@@ -142,17 +142,17 @@ module.exports = {
       <p>The free logbook holds up to <strong>10 cars</strong>.</p>`,
 
     gd4t: "4 · Entries: refuelling, work, mileage",
-    gd4: `<p>Open the car and press "New entry". Choose the kind (fuel, maintenance, repair, tyres, inspection, mileage only, note), the date and the odometer's reading; then, if needed, the cost, the litres and a note.</p>
+    gd4: `<p>Press "New entry" under the car, in "My cars", or on the car's page, where the button always stays at the bottom of the screen. Choose the kind (fuel, maintenance, repair, tyres, inspection, mileage only, note), the date and the odometer's reading; then, if needed, the cost, the litres and a note.</p>
       <p>You can add up to <strong>3 photos</strong> (pictures only for now, no PDF): the receipt, the invoice, the odometer. Before they leave the phone they are re-encoded (losing location, phone model and other hidden data) and encrypted: you see them, and so does whoever receives the car if you hand them over.</p>
       <p>"Save the entry" shows you the summary; "Confirm and seal" writes it. The mileage is <strong>sealed</strong>: whoever buys the car can check it was never lowered.</p>
       <p><strong>Entries cannot be changed or deleted.</strong> A mistake is corrected by adding another entry: the wrong one stays, and CarTrace flags it by itself if its mileage is lower than the entry before or its date is before the registration. Flagged entries do not count in the statistics.</p>
       <p>Entries are sorted by date: you can add a refuelling or a service from months ago too.</p>`,
 
     gd5t: "5 · Correcting the car's details",
-    gd5: `<p>If something is missing in the details (the registration date, a new plate, whether you had it new or used) press "Edit the details", then "Check the changes". The summary shows only what changes, before → after. On confirming, a new version is sealed; the earlier one stays in the story.</p>`,
+    gd5: `<p>If something is missing in the details (the registration date, a new plate, whether you had it new or used) open the car, press "Manage" at the top and "Edit the details", then "Check the changes". The summary shows only what changes, before → after. On confirming, a new version is sealed; the earlier one stays in the story.</p>`,
 
     gd6t: "6 · Statistics",
-    gd6: `<p>Under the details you find the car's figures, worked out on your device from your entries:</p>
+    gd6: `<p>On the car's page, under the story, you find the main figures, worked out on your device from your entries. "All statistics and charts" opens the others:</p>
       <ul>
         <li>km driven and km per year since the registration;</li>
         <li>total spent, cost per km, average price per litre and average consumption;</li>
@@ -165,19 +165,19 @@ module.exports = {
     gd7t: "7 · Selling or handing over a car",
     gd7: `<ol>
         <li>Whoever receives the car needs a ChainIntegrate Account and must have signed in to CarTrace at least once, creating the logbook's key. In "My cars" they see the name you find them by, for example <strong>@Mario#e7f1</strong>.</li>
-        <li>From an <strong>administrator</strong> device, open the car and press "Sell or hand over". Search the name and pick the right profile: the four characters after the # tell apart two people with the same name.</li>
+        <li>From an <strong>administrator</strong> device, open the car, press "Manage" at the top and then "Sell or hand over". Search the name and pick the right profile: the four characters after the # tell apart two people with the same name.</li>
         <li>Choose whether to hand over your entries too. If yes, the receiver reads the whole story with its photos; if not, they see only how many there are and who wrote them.</li>
         <li>"Check the offer", then "Confirm and offer". The car stays yours until the other accepts; until then you can press "Cancel the offer". Mind: the receiver reads the details (and the entries, if you hand them over) at once, even if you cancel later.</li>
         <li>The receiver, also from an administrator device, finds the car under "Cars offered to you", reads its details, gives the date of the handover and the mileage then (already filled from the latest sealed reading) and presses "Receive the car". For the receiver it is a used car from then on: their own mileage and cost per km start there.</li>
       </ol>
-      <p>Nobody can send you a car without your yes. If you keep the page open while the other account confirms, it updates by itself in about half a minute; to skip the wait press "Refresh".</p>
+      <p>Nobody can send you a car without your yes. If you keep the page open while the other account confirms, it updates by itself in about half a minute; to skip the wait press the ↻ arrow at the top.</p>
       <p><strong>Only changing account?</strong> If the car stays yours, use "Move to another account of mine": details, entries and photos all move, and the purchase's date and mileage and the statistics stay as they are. First sign in to CarTrace once with the new account and create the logbook's key; then move the car from the old one and confirm from the new one, both from an administrator device. The story shows "Change of account".</p>`,
 
     gd8t: "8 · Letting another person use the car",
     gd8: `<p>The car is yours but someone else drives it too? They can add refuellings, expenses and photos <strong>with their own account</strong>. Your account is personal: do not give it to anyone.</p>
       <ol>
         <li>The other person needs their own ChainIntegrate Account and to have signed in to CarTrace at least once, creating their logbook's key.</li>
-        <li>Open the car, press "Let someone use this car" and look for the person's name.</li>
+        <li>Open the car, press "Manage" at the top, then "Let someone use this car", and look for the person's name.</li>
         <li>Choose what they see. <strong>"The whole story"</strong>: all the details, entries, expenses, photos and statistics; we ask for one confirmation in the account's window. <strong>"Only their own entries"</strong>: make, model, plate and latest mileage, plus what they write; no confirmation.</li>
         <li>The other person finds the invitation in "My cars" and accepts it. From then on the car is among the "Cars you use", apart from their own.</li>
       </ol>

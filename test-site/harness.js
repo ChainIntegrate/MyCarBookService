@@ -148,4 +148,14 @@ async function start({ port }) {
   } catch (e) { await stop(); throw e; }
 }
 
-module.exports = { start, openLogbook, createKey, SHOTS };
+/** A car's page with everything open: the whole story, all the statistics, the details. */
+async function openAll(pg) {
+  await pg.locator(".story").waitFor();
+  const more = pg.getByRole("button", { name: /Mostra tutta la storia|Show the whole story/ });
+  if (await more.count()) await more.click();
+  for (const f of await pg.locator("details.fold:not([open]) > summary").all().then((x) => x.reverse())) await f.click();
+}
+/** The figures on a car's page, the first ones and those in "All statistics" (not the period's). */
+const carTiles = async (pg) => (await pg.locator(".car-tiles").allInnerTexts()).join(" ").replace(/\s+/g, " ");
+
+module.exports = { start, openLogbook, createKey, openAll, carTiles, SHOTS };
