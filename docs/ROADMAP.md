@@ -71,9 +71,11 @@ One pull request. Tried live in this order: own entries only, then the whole sto
 Records cannot be rewritten: these must exist before the first business writes one.
 
 - [ ] **2.1 Corrections, the same for everybody**: the original stays visible, the correction carries its reason
-  - [ ] owner's entries: "Correct", reason required (typing, date, mileage, amount, wrong car, other) and a note
-  - [ ] the car's details: old and new value, with the reason, in the story
-  - [ ] statistics, mileage and deadlines use the corrected value only
+  - [x] owner's entries: "Correct", reason required (typing, date, mileage, amount, wrong car, entered twice, other)
+  - [x] the car's details: old and new value, with the reason, in the story
+  - [x] statistics, mileage and deadlines use the corrected value only
+- [x] **2.0 For every owner** (1 January 2027, DESIGN §5.8): insurance (its policy never goes to a buyer), road tax, the
+  deadlines with a calendar file, the story as a PDF, an entry's form by kind, full tanks
 - [ ] **2.2 The car's details**
   - [ ] fuel (petrol, diesel, LPG, methane, hybrid, electric)
   - [ ] first registration and delivery as two dates; new, nearly new (registered by the dealer) or used
@@ -180,4 +182,4 @@ GasTrace's system (`gas-cylinder-registry`: `app/`, `android/`, `docs/app.md`).
 ## Later, not placed yet
 
 - Confirming several entries at once (needs ChainIntegrate Account's catalog).
-- Notices on the phone; PDF documents; deleting one's data; asking for a validation.
+- Notices on the phone; PDF files attached to an entry; deleting one's data; asking for a validation.

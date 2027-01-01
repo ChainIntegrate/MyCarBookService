@@ -32,22 +32,24 @@ async function main() {
     await owner.getByRole("button", { name: "Aggiungi un'auto" }).click();
     for (const [l, v] of [[/Numero di telaio/, VIN], ["Marca", "Fiat"], ["Modello", "Panda"], [/Data di immatricolazione/, "2021-03-15"], [/Targa/, "AB123CD"], [/Chilometri di oggi/, "12000"]]) await owner.getByLabel(l).fill(v);
     await owner.getByLabel(/Nuova/).check();
-    await owner.getByRole("button", { name: "Salva l'auto" }).click();
+    await owner.getByRole("button", { name: "Continua" }).click();
     await owner.getByRole("button", { name: "Conferma e sigilla" }).click();
-    await owner.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 });
+    await owner.getByText("Auto aggiunta al libretto.").waitFor({ timeout: 60000 });
     await owner.locator(".cars").waitFor();
     async function write(pg, { date = day(0), km, cost, litres, note, withPhoto }) {
       await pg.getByRole("button", { name: "Nuova voce" }).click();
       await pg.getByLabel("Data", { exact: true }).fill(date);
-      await pg.getByLabel("Chilometri", { exact: true }).fill(String(km));
+      await pg.getByLabel(/^Chilometri/).fill(String(km));
       if (cost) await pg.getByLabel(/Spesa/).fill(cost);
       if (litres) await pg.getByLabel(/Litri/).fill(litres);
+      const notes = pg.locator("form details.fold:not([open]) > summary");
+      if (note && await notes.count()) await notes.last().click();
       if (note) await pg.getByLabel(/Note/).fill(note);
       if (withPhoto) { await pg.locator("input[type=file]").setInputFiles(photo); await pg.locator(".photos-field img.thumb").first().waitFor(); }
-      await pg.getByRole("button", { name: /^(Salva|Controlla) la voce$/ }).click();
+      await pg.getByRole("button", { name: /^(Continua|Controlla la voce)$/ }).click();
       await pg.locator("section.review").waitFor();
     }
-    const seal = async () => { await owner.getByRole("button", { name: "Conferma e sigilla" }).click(); await owner.getByText("Fatto: è nel libretto.").waitFor({ timeout: 60000 }); await owner.locator(".entries").last().waitFor(); };
+    const seal = async () => { await owner.getByRole("button", { name: "Conferma e sigilla" }).click(); await owner.getByText(/salvat[aeio]\.$|Voce confermata/).waitFor({ timeout: 60000 }); await owner.locator(".entries").last().waitFor(); };
     await write(owner, { km: 12100, cost: "300", note: "Nota del proprietario", withPhoto: true });
     await seal();
     const tokenId = (await vehicles.tokenIdsOf(upAddr))[0];
@@ -91,7 +93,7 @@ async function main() {
     await mario.getByText("Fatto: ora puoi aggiungere voci").waitFor();
     let seen = await flat(mario.locator("main"));
     assert(/12\.100 km/.test(seen) && !seen.includes(VIN) && !seen.includes("Nota del proprietario") && !seen.includes("300") && await mario.locator(".stats").count() === 0, "with only their own entries: plate and latest km, no VIN, story, expenses or statistics");
-    assert(await mario.getByRole("button", { name: /Vendi|Modifica la scheda|Sposta|Fai usare/ }).count() === 0, "who uses the car cannot sell, move, edit or share it");
+    assert(await mario.getByRole("button", { name: /Vendi|Correggi la scheda|Sposta|Fai usare/ }).count() === 0, "who uses the car cannot sell, move, edit or share it");
     await owner.getByText(/non ha ancora accettato/).waitFor({ state: "detached", timeout: 45000 });
     assert(true, "the owner's page left open shows the acceptance by itself");
 
@@ -168,7 +170,7 @@ async function main() {
     seen = await flat(mario.locator("main"));
     assert(seen.includes("Nota del proprietario") && seen.includes("Pieno di Mario") && /350,00/.test(await carTiles(mario)) && !seen.includes("Proprietario precedente"), "Mario now reads the whole story, from before too, with the statistics");
     await mario.locator(".entries li", { hasText: "Nota del proprietario" }).locator("img.ready").waitFor({ timeout: 20000 });
-    assert(await mario.getByRole("button", { name: /Vendi|Modifica la scheda|Sposta|Fai usare/ }).count() === 0, "with the owner's photos, and still cannot sell, move, edit or share");
+    assert(await mario.getByRole("button", { name: /Vendi|Correggi la scheda|Sposta|Fai usare/ }).count() === 0, "with the owner's photos, and still cannot sell, move, edit or share");
     await mario.screenshot({ path: path.join(SHOTS, "people-story.png"), fullPage: true });
 
     // ---- Back to their own entries: what is written next stays closed.
@@ -267,11 +269,11 @@ async function main() {
     await owner.locator(".busy").waitFor({ state: "detached" });
     await owner.screenshot({ path: path.join(SHOTS, "people-list.png"), fullPage: true });
     await owner.getByRole("button", { name: "Nuova voce" }).click();
-    await owner.getByLabel("Chilometri", { exact: true }).fill("13000");
+    await owner.getByLabel(/^Chilometri/).fill("13000");
     await owner.evaluate(() => new Promise((r) => { window.dispatchEvent(new Event("pagehide")); setTimeout(r, 500); }));
     await owner.reload();
     await owner.getByText("Ripreso da dove eri rimasto.").waitFor({ timeout: 30000 });
-    assert(await owner.getByLabel("Chilometri", { exact: true }).inputValue() === "13000", "a page closed while writing on a car one uses comes back with what was typed");
+    assert(await owner.getByLabel(/^Chilometri/).inputValue() === "13000", "a page closed while writing on a car one uses comes back with what was typed");
     await owner.getByRole("button", { name: "Indietro" }).click();
     await owner.getByRole("button", { name: "English" }).click();
     await owner.getByRole("button", { name: "I no longer use this car" }).waitFor();

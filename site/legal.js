@@ -12,7 +12,7 @@ const ACC_TERMS = "https://account.chainintegrate.it/termini.html";
 
 module.exports = {
   it: {
-    legalUpdated: "Ultimo aggiornamento: 29 dicembre 2026 (le persone che usano un'auto; il 20 dicembre: le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto, il libretto tenuto aperto sul dispositivo).",
+    legalUpdated: "Ultimo aggiornamento: 1 gennaio 2027 (assicurazione, bollo e scadenze, correzioni, la storia in PDF; il 29 dicembre 2026: le persone che usano un'auto; il 20 dicembre: le foto nelle voci del libretto, la ricerca per nome di chi riceve un'auto, il libretto tenuto aperto sul dispositivo).",
     legalBack: "Torna a CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Termini di servizio",
@@ -38,6 +38,7 @@ module.exports = {
       <li>La chiave del tuo accesso, custodita dall'estensione o dall'app ChainIntegrate Account (vedi la loro informativa).</li>
       <li>Se scegli di tenere aperto il libretto su quel dispositivo: la chiave del libretto già aperta, in una forma che il browser usa ma non lascia copiare, e ciò che stai scrivendo (con le foto già ricodificate), per al massimo 12 ore. Così, se il telefono chiude la pagina, la ritrovi com'era. Non lasciano mai il dispositivo; con "Esci" vengono cancellati subito. Su un dispositivo che usano anche altri, non scegliere questa opzione.</li>
       <li>Una copia dei file cifrati già letti (schede, voci, foto), per aprirli più in fretta: restano cifrati come nell'archivio, e con "Esci" vengono cancellati.</li>
+      <li>I file che crei tu: la storia dell'auto in PDF e i promemoria per il calendario. Nascono sul tuo dispositivo e non passano da noi. <b>Non sono cifrati</b>: chi li apre li legge, e se li mandi a qualcuno o li salvi altrove decidi tu a chi arrivano.</li>
       <li>La lingua scelta.</li>
     </ul>`,
     pv4t: "4 · Cosa riceve ChainIntegrate, e perché",
@@ -46,6 +47,8 @@ module.exports = {
       <li><b>Quando aggiungi un'auto</b>: il numero di telaio, solo per calcolare il codice anonimo e rispondere subito. Non viene salvato, né scritto nei registri del server. Base: esecuzione del servizio.</li>
       <li><b>Quando salvi una voce o una foto</b>: solo il contenuto già cifrato dal tuo dispositivo. Il servizio controlla che sia davvero cifrato (rifiuta tutto ciò che arriva in chiaro), lo mette nell'archivio dei file (punto 5) e annota l'indirizzo dell'account, il tipo di file, la dimensione e la data, per i limiti d'uso e per la pulizia dei file mai usati. Base: esecuzione del servizio.</li>
       <li><b>Le foto</b> (fino a 3 per voce, per esempio la fattura o lo scontrino; per ora solo immagini, non PDF): prima di lasciare il tuo dispositivo vengono ricodificate, così perdono la posizione, il modello del telefono, la data di scatto e gli altri dati nascosti, e poi cifrate con la chiave dell'auto. Fotografa solo ciò che serve: evita documenti con dati di altre persone.</li>
+      <li><b>Assicurazione, bollo e scadenze</b>: compagnia, polizza, garanzie, spesa e date sono cifrate come le altre voci; il server non conosce le tue scadenze e non può mandarti avvisi: li calcola il tuo dispositivo. I dati dell'assicurazione hanno una chiave a parte: se vendi l'auto non passano a chi la compra, nemmeno con le altre voci. Passano a chi fai vedere tutta la storia; chi vede solo le sue voci riceve, cifrate, solo le date delle scadenze. Base: esecuzione del servizio.</li>
+      <li><b>Le correzioni</b>: una voce sigillata non si può cancellare; la correzione si aggiunge, cifrata, e il valore originale resta leggibile per te e per chi può leggere la storia, con il motivo.</li>
       <li><b>Quando cerchi chi riceve un'auto</b>: il nome che scrivi, che il server di CarTrace cerca nell'indice pubblico dei profili degli account (punto 8), e l'elenco dei risultati, con l'indicazione di chi ha già un libretto CarTrace. Nulla viene conservato. Base: esecuzione del servizio.</li>
       <li><b>Quando confermi un'operazione</b> (aggiungere un'auto, una voce, offrirla o riceverla): la invia il servizio degli account (vedi la sua informativa). Per le aziende, gli interventi firmati vengono inviati dal servizio di CarTrace, che annota registro, tipo di operazione, riferimento e data. Base: esecuzione del servizio e legittimo interesse alla sicurezza (art. 6.1.f).</li>
       <li><b>Quando fai usare un'auto a un'altra persona</b>: quale account hai invitato, a quale auto, cosa può vedere e se ha accettato; le voci e le foto che ti manda, cifrate, in attesa che tu le confermi o le rifiuti. Il server sa chi le ha mandate e quando, non cosa contengono. Base: esecuzione del servizio.</li>
@@ -139,7 +142,7 @@ module.exports = {
   },
 
   en: {
-    legalUpdated: "Last updated: 29 December 2026 (people who use a car; on 20 December: photos in the logbook's entries, finding by name whoever receives a car, the logbook kept open on the device).",
+    legalUpdated: "Last updated: 1 January 2027 (insurance, road tax and deadlines, corrections, the story as a PDF; on 29 December 2026: people who use a car; on 20 December: photos in the logbook's entries, finding by name whoever receives a car, the logbook kept open on the device).",
     legalBack: "Back to CarTrace",
     footerPrivacy: "Privacy",
     footerTerms: "Terms of service",
@@ -164,6 +167,7 @@ module.exports = {
       <li>Your access's key, kept by the ChainIntegrate Account extension or app (see their policy).</li>
       <li>If you choose to keep the logbook open on that device: the logbook's key already opened, in a form the browser uses but does not let anyone copy, and what you are typing (with the photos already re-encoded), for at most 12 hours. So, if the phone closes the page, you find it as it was. They never leave the device; "Sign out" erases them at once. On a device others use too, do not choose this option.</li>
       <li>A copy of the encrypted files already read (details, entries, photos), to open them faster: they stay encrypted as in the archive, and "Sign out" erases them.</li>
+      <li>The files you make: the car's story as a PDF and the calendar reminders. They are made on your device and do not pass through us. <b>They are not encrypted</b>: whoever opens them reads them, and if you send them to someone or save them elsewhere you decide whom they reach.</li>
       <li>The language you chose.</li>
     </ul>`,
     pv4t: "4 · What ChainIntegrate receives, and why",
@@ -172,6 +176,8 @@ module.exports = {
       <li><b>When you add a car</b>: the VIN, only to compute the anonymous code and answer at once. It is not stored, nor written to the server's logs. Basis: performing the service.</li>
       <li><b>When you save an entry or a photo</b>: only the content already encrypted by your device. The service checks that it really is encrypted (it refuses anything in clear), puts it in the file archive (section 5) and notes the account's address, the kind of file, its size and the date, for the usage limits and to clean up files never used. Basis: performing the service.</li>
       <li><b>Photos</b> (up to 3 per entry, for example the invoice or the receipt; for now pictures only, no PDF): before they leave your device they are re-encoded, so they lose the location, the phone's model, the time taken and other hidden data, and then encrypted with the car's key. Photograph only what is needed: avoid documents with other people's data.</li>
+      <li><b>Insurance, road tax and deadlines</b>: company, policy, covers, cost and dates are encrypted like the other entries; the server does not know your deadlines and cannot send you reminders: your device works them out. The insurance details have a key of their own: if you sell the car they do not pass to whoever buys it, not even with the other entries. They pass to whoever you show the whole story to; whoever sees only their own entries receives, encrypted, only the deadlines' dates. Basis: performing the service.</li>
+      <li><b>Corrections</b>: a sealed entry cannot be deleted; the correction is added, encrypted, and the original value stays readable for you and for whoever can read the story, with the reason.</li>
       <li><b>When you look for whoever receives a car</b>: the name you type, which CarTrace's server looks up in the public index of the accounts' profiles (section 8), and the list of results, showing who already has a CarTrace logbook. Nothing is kept. Basis: performing the service.</li>
       <li><b>When you confirm an operation</b> (adding a car or an entry, offering or receiving a car): the account service sends it (see its policy). For businesses, signed services are sent by CarTrace's service, which notes the register, the kind of operation, a reference and the date. Basis: performing the service and the legitimate interest in security (Art. 6.1.f).</li>
       <li><b>When you let another person use a car</b>: which account you invited, to which car, what it may see and whether it accepted; the entries and photos it sends you, encrypted, waiting for you to confirm or refuse them. The server knows who sent them and when, not what they hold. Basis: performing the service.</li>

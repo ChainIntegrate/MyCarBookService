@@ -6,6 +6,8 @@
 // a roll-back) and an entry dated before the car's registration (a wrong date), both flagged in the story, are left out
 // of the distances.
 
+const { hasKm } = require("./entries");
+
 const DAY = 86400000;
 
 /**
@@ -26,7 +28,7 @@ function carStats(entries, { now = Date.now(), period = "last12", kind = "all", 
   const origin = originOf(since, registered);
 
   // Mileage: sealed readings that never go down, with the starting point from the details.
-  const points = all.filter((e) => e.sealOk && !e.early && Number.isFinite(e.km)).map((e) => ({ t: e.t, km: e.km }));
+  const points = all.filter((e) => e.sealOk && !e.early && hasKm(e) && Number.isFinite(e.km)).map((e) => ({ t: e.t, km: e.km }));
   if (origin) points.push({ t: origin.t, km: origin.km, origin: true });
   points.sort((a, b) => a.t - b.t || (a.origin ? -1 : b.origin ? 1 : 0) || a.km - b.km);
   const track = [];
@@ -45,21 +47,28 @@ function carStats(entries, { now = Date.now(), period = "last12", kind = "all", 
   const costs = all.filter((e) => Number.isInteger(e.costCents) && e.costCents > 0);
   const spentTotal = costs.reduce((s, e) => s + e.costCents, 0);
   const spent12 = costs.filter((e) => e.t > now - 365 * DAY).reduce((s, e) => s + e.costCents, 0);
-  const spentOwned = first ? costs.filter((e) => e.t >= first.t).reduce((s, e) => s + e.costCents, 0) : spentTotal;
-  const costPerKm = kmDriven > 0 && spentOwned > 0 ? spentOwned / kmDriven : null; // cents per km
+  const owned = first ? costs.filter((e) => e.t >= first.t) : costs;
+  const spentOwned = owned.reduce((s, e) => s + e.costCents, 0);
+  // The km count from the first expense recorded: those driven before it have no cost here, and would make the car
+  // look cheaper than it is.
+  const costStart = owned.length ? pointAt(track, owned[0].t) : null;
+  const kmCosted = costStart && last ? last.km - costStart.km : 0;
+  const costPerKm = kmCosted > 0 ? spentOwned / kmCosted : null; // cents per km
 
-  // Fuel: the price paid over the litres bought; the consumption from the litres put in after the first full tank
-  // over the distance between the first and the last refuelling with litres.
-  const fuel = all.filter((e) => e.kind === "fuel" && Number(e.litres) > 0 && Number.isFinite(e.km));
-  const fuelPaid = fuel.filter((e) => Number.isInteger(e.costCents) && e.costCents > 0);
+  // Fuel: the price paid over the litres bought; the consumption between one full tank and the next. An entry written
+  // before the question existed (no `full`) counts as a full tank; a refuelling without litres leaves its stretch out.
+  const refuels = all.filter((e) => e.kind === "fuel" && Number.isFinite(e.km));
+  const fuelPaid = refuels.filter((e) => Number(e.litres) > 0 && Number.isInteger(e.costCents) && e.costCents > 0);
   const litresPaid = fuelPaid.reduce((s, e) => s + Number(e.litres), 0);
   const pricePerLitre = litresPaid > 0 ? fuelPaid.reduce((s, e) => s + e.costCents, 0) / litresPaid : null; // cents
-  let consumption = null; // litres per 100 km
-  if (fuel.length > 1) {
-    const span = fuel[fuel.length - 1].km - fuel[0].km;
-    const litres = fuel.slice(1).reduce((s, e) => s + Number(e.litres), 0);
-    if (span > 0) consumption = (litres / span) * 100;
+  let from = null, litres = 0, whole = true, span = 0, burnt = 0;
+  for (const e of refuels) {
+    if (Number(e.litres) > 0) litres += Number(e.litres); else whole = false;
+    if (e.full === false) continue;
+    if (from !== null && whole && e.km > from) { span += e.km - from; burnt += litres; }
+    from = e.km; litres = 0; whole = true;
   }
+  const consumption = span > 0 ? (burnt / span) * 100 : null; // litres per 100 km
 
   // The period: its first and last day, and its columns: months, or years when it spans more than 24 months.
   const range = rangeOf(period, now);
@@ -86,8 +95,10 @@ function carStats(entries, { now = Date.now(), period = "last12", kind = "all", 
   // The period's distance: its first and last sealed reading; its cost per km over every kind of spending.
   const periodTrack = track.filter((p) => { const d = new Date(p.t).toISOString().slice(0, 10); return d >= range.from && d <= range.to; });
   const kmPeriod = periodTrack.length > 1 ? periodTrack[periodTrack.length - 1].km - periodTrack[0].km : 0;
+  const costedTrack = costStart ? periodTrack.filter((p) => p.t >= costStart.t) : [];
+  const kmCostedPeriod = costedTrack.length > 1 ? costedTrack[costedTrack.length - 1].km - costedTrack[0].km : 0;
   const spentPeriodAll = periodCosts.reduce((sum, e) => sum + e.costCents, 0);
-  const costPerKmPeriod = kmPeriod > 0 && spentPeriodAll > 0 ? spentPeriodAll / kmPeriod : null;
+  const costPerKmPeriod = kmCostedPeriod > 0 && spentPeriodAll > 0 ? spentPeriodAll / kmCostedPeriod : null;
 
   // The summary by kind in the period, every kind (the start of the logbook aside): how many entries, how much, the
   // share of the period's spending, the latest date; the largest spending first.
@@ -126,6 +137,14 @@ function carStats(entries, { now = Date.now(), period = "last12", kind = "all", 
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/** The mileage on a day: a reading of that day, or in proportion between the two around it (insurance has no reading of its own). */
+function pointAt(track, t) {
+  const i = track.findIndex((p) => p.t >= t);
+  if (i < 0) return null;
+  const b = track[i], a = track[i - 1];
+  return b.t === t || !a ? b : { t, km: a.km + ((b.km - a.km) * (t - a.t)) / (b.t - a.t) };
+}
 
 /** The starting point from the details: { how, t, km, date }, or null. A new car: 0 km at the registration. */
 function originOf(since, registered) {
@@ -168,4 +187,4 @@ function vinCheck(vin) {
   return (r === 10 ? "X" : String(r)) === vin[8] ? "ok" : "mismatch";
 }
 
-module.exports = { carStats, vinCheck, rangeOf };
+module.exports = { carStats, vinCheck, rangeOf, addYears, isDay };
