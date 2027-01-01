@@ -3,6 +3,7 @@
 // them look like. No page here, so the tests run it as it is.
 const C = require("../lib/crypto");
 
+// What they may write: insurance and road tax are the owner's.
 const KINDS = ["fuel", "service", "repair", "tyres", "inspection", "km", "note"];
 
 /** An entry written by another account, taken field by field (never as it came), or null when it does not hold. */
@@ -13,6 +14,13 @@ function cleanEntry(d, now = Date.now()) {
   const out = { kind: d.kind, date: d.date, km: d.km, note: typeof d.note === "string" ? d.note.slice(0, 1000) : "" };
   if (d.costCents !== undefined) { if (!Number.isInteger(d.costCents) || d.costCents < 0 || d.costCents >= 1e9) return null; out.costCents = d.costCents; }
   if (d.litres !== undefined) { if (typeof d.litres !== "number" || !(d.litres > 0 && d.litres < 1000)) return null; if (d.kind === "fuel") out.litres = d.litres; }
+  if (d.kind === "fuel" && typeof d.full === "boolean") out.full = d.full;
+  if (d.kind === "service" && d.next && typeof d.next === "object") {
+    const next = {};
+    if (typeof d.next.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.next.date) && !Number.isNaN(Date.parse(d.next.date))) next.date = d.next.date;
+    if (Number.isInteger(d.next.km) && d.next.km > 0 && d.next.km <= 5000000) next.km = d.next.km;
+    if (Object.keys(next).length) out.next = next;
+  }
   return out;
 }
 
@@ -34,8 +42,8 @@ async function openPending(bytes, privateKey, publicKey) {
   } catch { return null; }
 }
 
-/** The car as a person sees it without its story: make, model, plate, the latest km and its date. */
-const cardOf = (details, last) => ({ v: 1, make: details.make || "", model: details.model || "", trim: details.trim || "", plate: details.plate || "", km: last ? last.km : null, kmDate: last ? last.date : null });
+/** The car as a person sees it without its story: make, model, plate, the latest km and its date, its deadlines' dates (never the policy). */
+const cardOf = (details, last, due = {}) => ({ v: 1, make: details.make || "", model: details.model || "", trim: details.trim || "", plate: details.plate || "", km: last ? last.km : null, kmDate: last ? last.date : null, due });
 async function sealCard(card, publicKeys) {
   const key = C.newCarKey(), keys = [];
   for (const k of publicKeys) keys.push(await C.wrapFor(k, key));

@@ -82,7 +82,7 @@ async function start({ port }) {
     const files = new Map();
     const requests = []; // every address asked to this origin, for the tests that look at what a page may read
     let api = null;
-    const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     server = http.createServer((req, res) => {
       requests.push(req.url);
       if (req.url.startsWith("/api/")) return api.handler(req, res);

@@ -23,6 +23,27 @@ describe("car statistics (site/app/stats.js)", () => {
     expect(s.monthly.at(-1).key).to.equal("2026-12");
     expect(s.monthly.find((m) => m.key === "2026-11").cents).to.equal(5940 + 25000);
   });
+  it("the cost per km counts from the first expense recorded", () => {
+    const since = { how: "used", date: "2020-01-01", km: 20000 };
+    const s = carStats([e("2026-09-01", 110000, { costCents: 6000 }), e("2026-10-01", 110500, { costCents: 6000 }), e("2026-11-01", 111000, { costCents: 6000 })], { now: NOW, since });
+    expect(s.kmDriven).to.equal(91000);
+    expect(s.costPerKm).to.equal(18000 / 1000);
+    expect(s.costPerKmPeriod).to.equal(18000 / 1000);
+    // An expense between two readings (an insurance): the km of that day, in proportion.
+    const i = carStats([e("2026-01-01", 1000), { data: { kind: "insurance", date: "2026-02-10", km: 1000, costCents: 40000 }, sealOk: true }, e("2026-03-22", 3000)], { now: NOW });
+    expect(i.costPerKm).to.equal(40000 / 1000);
+  });
+  it("consumption between full tanks: a partial one joins the next full, a refuelling without litres leaves its stretch out", () => {
+    const s = carStats([e("2026-01-01", 1000, { litres: 40, full: true }), e("2026-01-10", 1300, { litres: 10, full: false }), e("2026-01-20", 1600, { litres: 20, full: true }),
+      e("2026-02-01", 1900, { full: false }), e("2026-02-10", 2200, { litres: 20, full: true }), e("2026-02-20", 2700, { litres: 25, full: true }), e("2026-03-01", 2800, { litres: 30, full: false })], { now: NOW });
+    expect(s.consumption).to.be.closeTo(((30 + 25) / (600 + 500)) * 100, 1e-9);
+    expect(carStats([e("2026-01-01", 1000, { litres: 10, full: false }), e("2026-02-01", 1300, { litres: 10, full: false })], { now: NOW }).consumption).to.equal(null);
+  });
+  it("insurance and road tax are spending, never a reading", () => {
+    const s = carStats([e("2026-01-01", 5000), e("2026-03-01", 9000), { data: { kind: "insurance", date: "2026-02-01", km: 9000, costCents: 40000 }, sealOk: true }], { now: NOW });
+    expect(s.track.map((p) => p.km)).to.deep.equal([5000, 9000]);
+    expect(s.spentTotal).to.equal(40000);
+  });
   it("leaves out readings that go down and seals that do not match", () => {
     const s = carStats([e("2026-01-01", 5000), e("2026-02-01", 9000), e("2026-03-01", 4000), e("2026-04-01", 9500, {}, false), e("2026-05-01", 9800)], { now: NOW });
     expect(s.track.map((p) => p.km)).to.deep.equal([5000, 9000, 9800]);
@@ -87,7 +108,7 @@ describe("car statistics (site/app/stats.js)", () => {
       e("2026-12-01", 60000, { litres: 40, costCents: 7000 }),
     ], { now: NOW, registered: "2018-05-01", since: { how: "used", date: "2024-06-01", km: 45000 } });
     expect(ford.kmDriven).to.equal(15000);
-    expect(ford.costPerKm).to.equal(7000 / 15000); // the spending before the purchase is not the owner's
+    expect(ford.costPerKm).to.equal(null); // the spending before the purchase is not the owner's, and nothing was driven since the first expense
     expect(ford.kmPerYearOwned).to.be.closeTo(15000 / ((Date.parse("2026-12-01") - Date.parse("2024-06-01")) / (365.25 * 86400000)), 1e-6);
     expect(ford.track.map((p) => p.km)).to.deep.equal([40000, 45000, 45000, 60000]);
     // Without the information: from the first reading, as before.

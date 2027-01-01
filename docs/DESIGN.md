@@ -336,6 +336,42 @@ wrapped for are the server's answer, as in a handover.
 Open: the public key is answered by CarTrace's server; a signature of the account binding it (a sign-in-like
 statement in the extension's catalog) would let a page check it without trusting the server.
 
+### 5.8 Insurance, deadlines, corrections, the story as a PDF (1 January 2027)
+
+No contract and no server change: everything below is inside the encrypted files, read by the owner's page.
+
+**New fields of an entry** (`site/app/app.js`, `readEntry`): `full` (fuel: a full tank; entries without the field, from
+before, count as full), `next: { date?, km? }` (service), `until` (insurance and road tax), `from` and
+`ins: { company, policy?, covers? }` (insurance). Insurance and road tax have no reading of their own: their seal repeats
+the latest km known on that day, and the page never uses it as a reading.
+
+**The insurance policy's key** (`site/app/entries.js`). A sale with the entries hands over every car key (`ring`, 5.6),
+and the policy must not go with them. An insurance entry is therefore, under the car's key, only
+`{ kind, date, km, salt, fix?, sealed }`; `sealed` is a second encrypted file (same format) under a key of its own
+(`policy:<id>`), wrapped for the owner and for who sees the whole story. Its photos are under that key too. Nothing
+outside the encrypted file tells an insurance from another entry.
+- Someone let into the story later, or the owner's other account in a move: the new version of the details carries
+  `policies`, an encrypted file holding those keys, wrapped for the accounts it is meant for.
+- A sale never adds `policies`. The buyer may hold an earlier version of the details that carries one (through `ring`),
+  but it is wrapped for others. The buyer sees that there was an insurance entry, with its date, and nothing else.
+- Limit: whoever had already been let into the whole story keeps what they could read, also if they then buy the car.
+
+**Deadlines** (`site/app/deadlines.js`): insurance (the owner's own entries only), road tax, inspection (Italian rule, by
+the end of the month), next service (date or km, from the latest service only). Worked out on the device: "soon" from 30
+days or 1,000 km before. The list of cars reads each car once per session, one at a time, to show them. Whoever sees
+only their own entries gets the dates alone, in their encrypted card (`due`). The calendar file is made by the page.
+
+**Corrections**. A correction is a new entry with all its values and `fix: { of, reason, note?, void? }`, where `of` is the
+`contentHash` of the entry it corrects. `applyCorrections` puts it in that entry's place: only the latest version counts
+(statistics, mileage, deadlines), the earlier ones stay in the story as old → new with the reason. `void` ("entered
+twice", "wrong car") takes the entry out of the counts, still visible. A correction holds only if the same owner wrote both
+(accounts joined by a move count as one); otherwise it is shown as an entry of its own. The details carry `why` in the new
+version, and the story compares each version with the one before.
+
+**The story as a PDF** (`site/app/pdf.js`, no library): whole, or without costs, notes, photos and insurance. Made in the
+page and given as a download. In the ChainIntegrate Account app a page's own file is read by the app's script with
+`fetch`, so `/app/`'s Content-Security-Policy allows `blob:` in `connect-src` (`tools/nginx/`).
+
 ## 6. Contracts
 
 On LUKSO (LSP8, LSP4, ERC-1271 for accounts), Solidity 0.8.x, not upgradeable, verified on LUKSO's

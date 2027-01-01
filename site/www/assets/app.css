@@ -220,3 +220,17 @@ button.icon { width: 44px; min-height: 44px; padding: 0; font-size: 1.25rem; lin
 .entry-bar { position: sticky; bottom: 0; z-index: 2; margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
 .busy { z-index: 3; }
 .manage-row:focus-visible, .fold > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+/* Deadlines, corrections */
+.alert.over { border-color: rgba(255, 107, 107, .5); }
+.dues { list-style: none; padding: 0; margin: 4px 0 0; }
+.due { padding: 10px 0; display: grid; gap: 8px; } .due + .due { border-top: 1px solid var(--line); }
+.due > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; } .due > div:first-child span { color: var(--dim); font-variant-numeric: tabular-nums; }
+.due.soon > div:first-child span { color: var(--warn); } .due.overdue > div:first-child span { color: var(--err); }
+.alert .due b { color: var(--text); } .alert .due p { margin: 0; } .row-actions:empty { display: none; }
+.entries li.gone { border-style: dashed; color: var(--dim); } s.entry-head, .gone s { text-decoration-color: var(--dim); }
+.history { margin-top: 10px; padding: 8px 12px; border-left: 2px solid var(--line); font-size: .88rem; display: grid; gap: 8px; } .history p { margin: 0; overflow-wrap: anywhere; } .history s, .thin s { color: var(--dim); }
+.correct { display: flex; justify-content: flex-end; margin: 2px 0 -8px; } .car-page .correct button.link { padding: 8px 2px; }
+.fold-in.more { display: grid; gap: 14px; padding-top: 6px; } .panel .fold { background: transparent; margin: 0; }
+.sign-out { margin-top: 28px; }
+.foot-links { gap: 0 20px; } .foot-links a { display: inline-flex; align-items: center; min-height: 44px; }

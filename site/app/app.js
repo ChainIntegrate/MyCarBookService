@@ -13,7 +13,10 @@
 const { JsonRpcProvider, FetchRequest, Contract, Interface, getAddress, isAddress, toUtf8String, toUtf8Bytes, keccak256, id } = require("ethers");
 const C = require("../lib/crypto");
 const device = require("./device");
-const { carStats, vinCheck } = require("./stats");
+const { carStats, vinCheck, addYears, isDay } = require("./stats");
+const E = require("./entries");
+const D = require("./deadlines");
+const { createPdf } = require("./pdf");
 const P = require("./people");
 const WORDS = require("./strings");
 const CONFIG = require("./config.json");
@@ -39,6 +42,7 @@ const VEHICLES_ABI = [
   "event VehicleRecordUpdated(bytes32 indexed tokenId, bytes32 indexed vehicleId, bytes32 contentHash, bytes recordRef)",
   "event EntryLogged(bytes32 indexed tokenId, bytes32 indexed vehicleId, address indexed holder, bytes32 kmCommitment, bytes32 contentHash, bytes entryRef)",
 ];
+const { KINDS } = E;
 const IV = new Interface(VEHICLES_ABI);
 
 // ------------------------------------------------------------------ state
@@ -62,6 +66,8 @@ const st = {
   car: null,
   uses: [], // other owners' cars this account may use, or is invited to
   toConfirm: {}, // the owner's cars with entries waiting, by car
+  dues: {}, // the deadlines of the owner's cars, by car, once read
+  fixing: null, // the entry being corrected, in the entry's form
   msg: null,
   busy: null,
   sellMove: false, // the offer goes to another account of the same owner
@@ -99,9 +105,17 @@ const btn = (label, onclick, cls = "") => h("button", { type: "button", class: c
 const refreshBtn = () => h("button", { type: "button", class: "ghost icon", "aria-label": t().refresh, title: t().refresh, disabled: st.busy ? true : null, onclick: () => { st.msg = null; refresh(); } }, h("span", { "aria-hidden": "true" }, "↻"));
 /** The button for the most frequent act; `about` (an element's id) says to a screen reader which car it is for. */
 const newEntryBtn = (onclick, about) => h("button", { type: "button", class: "primary wide", "aria-describedby": about, disabled: st.busy ? true : null, onclick }, h("span", { "aria-hidden": "true" }, "+ "), t().newEntry);
-const startEntry = () => { st.msg = null; st.photos = []; st.view = "entry"; render(); };
+/** The entry's form, empty (or as it was left), of a given kind when asked from a deadline, or filled in to correct `fix`. */
+function readyEntry(kind, fix = null) {
+  if (st.fixing || fix || (kind && (st.drafts.entry || {}).kind !== kind)) { delete st.drafts.entry; if (st.shown === "entry") st.shown = null; }
+  st.fixing = fix;
+  st.photos = [];
+  if (fix) st.drafts.entry = draftOf(fix.data);
+  else if (kind) st.drafts.entry = { ...st.drafts.entry, kind };
+}
+const startEntry = (kind, fix) => { st.msg = null; readyEntry(kind, fix); st.view = "entry"; render(); };
 /** On the car's page it stays at the bottom of the screen while the page scrolls. */
-const entryBar = () => h("div", { class: "entry-bar" }, newEntryBtn(startEntry));
+const entryBar = () => h("div", { class: "entry-bar" }, newEntryBtn(() => startEntry()));
 /** A part of the page closed until asked for; it stays as it was left when the page is drawn again. */
 const fold = (key, title, ...children) => h("details", { class: "fold", open: st.folds[key] ? true : null, ontoggle: (e) => { st.folds[key] = e.target.open; } }, h("summary", {}, title), h("div", { class: "fold-in" }, children));
 const field = (label, attrs, hint) => h("label", {}, label, h("input", attrs), hint ? h("span", { class: "hint" }, hint) : null);
@@ -130,7 +144,6 @@ function passwordField(label, name, autocomplete) {
 }
 const say = (text, cls = "err") => { st.msg = { text, cls }; st.busy = null; render(); };
 const busy = (text) => { st.busy = text; render(); };
-const fmtMonth = (d) => new Date(d).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { month: "short", year: "numeric" });
 const fmtDate = (d) => new Date(d).toLocaleDateString(st.lang === "it" ? "it-IT" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 async function api(path, body) {
@@ -235,6 +248,7 @@ function saveWork() {
     tokenId: st.car && view !== "add" ? String(st.car.tokenId) : null,
     drafts: { [view]: st.drafts[view] || null },
     move: st.sellMove,
+    fix: view === "entry" && st.fixing ? st.fixing.id : null,
     photos: view === "entry" ? (st.photos || []).map((p) => ({ bytes: p.bytes, w: p.w, h: p.h })) : [],
   });
 }
@@ -249,6 +263,11 @@ async function resumeWork() {
     await (used ? openUse : openCar)(w.tokenId);
     if (!st.car || String(st.car.tokenId) !== w.tokenId || (w.view === "entry" && !st.car.key && !st.car.use)) return;
   }
+  if (w.view === "entry") {
+    const fix = w.fix ? [...(st.car.entries || []), ...(st.car.voided || [])].find((e) => e.id === w.fix) : null;
+    if (w.fix && !fix) return;
+    readyEntry(null, fix);
+  }
   if (w.drafts && w.drafts[w.view]) st.drafts[w.view] = w.drafts[w.view];
   if (w.view === "entry") st.photos = (w.photos || []).map((p) => ({ ...p, url: URL.createObjectURL(new Blob([p.bytes], { type: "image/jpeg" })) }));
   if (w.view === "sell") { st.sellResults = []; st.sellChosen = null; st.sellMove = Boolean(w.move); }
@@ -261,7 +280,7 @@ async function signOut() {
   try { await api("/api/session/end", {}); } catch { /* already out */ }
   await device.forget();
   try { await caches.delete(FILE_CACHE); } catch { /* none */ }
-  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, connected: false, drafts: {}, cars: [], car: null, uses: [], toConfirm: {}, seenBlock: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
+  Object.assign(st, { myProfile: null, account: null, me: null, keyRecord: null, privateKey: null, keptUntil: null, connected: false, drafts: {}, cars: [], car: null, uses: [], toConfirm: {}, dues: {}, fixing: null, seenBlock: null, view: "start", msg: { text: t().signedOut, cls: "ok" } });
   render();
 }
 
@@ -406,6 +425,8 @@ async function readCar(tokenId, full, holder = st.account) {
   car.pending = ZERO_ADDRESS;
   try { car.pending = getAddress(await v.pendingTransferOf(tokenId)); } catch (e) { if (e.code !== "CALL_EXCEPTION") throw e; }
   car.keyring = {}; // the car's keys this owner holds, by their name (car:1, car:2…)
+  car.policyRing = {}; // the insurance policies' keys this account holds: never part of a sale
+  car.voided = []; car.locked = []; // entries out of the counts; insurance entries whose policy is not for this account
   car.kids = new Set(); // every key name the car's files use, readable or not (a new key takes the next one)
   try {
     const bytes = await fetchFile(ref, latestRecord ? latestRecord.args.contentHash : null);
@@ -421,7 +442,8 @@ async function readCar(tokenId, full, holder = st.account) {
   // Earlier versions of the details may hold keys of earlier periods (a handover without the entries starts a new
   // key): the ones this owner can open read its own older entries.
   // What each later version was: an offer to another account, a car received, or an update.
-  const versionKind = {};
+  const versionKind = {}, versionChange = {};
+  const groups = []; // accounts of one owner, as the moves between them say
   if (full) {
     const versions = [];
     for (const l of recordEvents) {
@@ -444,8 +466,13 @@ async function readCar(tokenId, full, holder = st.account) {
     }
     // A receipt or a move is one version alone: the later ones repeat its date.
     let received = null, moved = null, access = null;
+    let before = null;
     for (const { l, details: d } of versions) {
       if (!d) continue;
+      if (d.policies) await E.unboxPolicies(d.policies, car.policyRing, st.privateKey, st.keyRecord.publicKey);
+      if (Array.isArray(d.movedFrom)) groups.push([...d.movedFrom, ...(d.offerKind === "move" && d.offeredTo ? [d.offeredTo] : [])]);
+      if (before) versionChange[l.blockNumber] = { before, after: d };
+      before = d;
       const after = (when) => when && (!d.offeredTo || when > (d.offeredAt || ""));
       if (l.name === "VehicleRecordUpdated") versionKind[l.blockNumber] = after(d.moved) && d.moved !== moved ? "moved" : after(d.received) && d.received !== received ? "received" : d.offeredTo ? "offered" : d.access && d.access !== access ? "access" : "updated";
       if (d.moved) moved = d.moved;
@@ -457,12 +484,12 @@ async function readCar(tokenId, full, holder = st.account) {
   car.updates = [];
   const blocks = await pool(recordEvents.filter((x) => x.name === "VehicleRecordUpdated"), 4, async (l) => [l, await reader.getBlock(l.blockNumber).catch(() => null)]);
   for (const [l, b] of blocks) {
-    if (b) car.updates.push({ date: new Date(b.timestamp * 1000).toISOString().slice(0, 10), blockNumber: l.blockNumber, kind: versionKind[l.blockNumber] || "updated" });
+    if (b) car.updates.push({ date: new Date(b.timestamp * 1000).toISOString().slice(0, 10), blockNumber: l.blockNumber, kind: versionKind[l.blockNumber] || "updated", change: versionChange[l.blockNumber] || null });
   }
   if (full && car.key) {
     // The entries' files a few at a time (each is downloaded once per device, then read from its copy).
-    car.entries = await pool(logs.filter((x) => x.name === "EntryLogged"), 4, async (l) => {
-      const e = { blockNumber: l.blockNumber, holder: getAddress(l.args.holder), kmCommitment: l.args.kmCommitment, data: null, sealOk: false };
+    const all = await pool(logs.filter((x) => x.name === "EntryLogged").map((l, seq) => ({ l, seq })), 4, async ({ l, seq }) => {
+      const e = { id: l.args.contentHash, seq, blockNumber: l.blockNumber, holder: getAddress(l.args.holder), kmCommitment: l.args.kmCommitment, data: null, sealOk: false };
       e.previous = e.holder !== holder && !((car.details && car.details.movedFrom) || []).includes(e.holder); // written by an earlier owner, not by this one from another account
       try {
         const bytes = await fetchFile(toUtf8String(l.args.entryRef), l.args.contentHash);
@@ -472,23 +499,34 @@ async function readCar(tokenId, full, holder = st.account) {
           e.kid = C.parseFile(bytes).kid;
           e.data = await C.decryptFile(k, bytes);
           e.sealOk = C.kmCommitment(e.data.km, e.data.salt) === l.args.kmCommitment;
+          if (e.data.sealed) {
+            const open = await E.openPolicy(e.data, car.policyRing, st.privateKey, st.keyRecord.publicKey);
+            if (open) e.data = open; else e.locked = true;
+          }
         }
       } catch { /* left unreadable */ }
       return e;
     });
+    // The corrections, then what counts: the statistics, the mileage and the deadlines read car.entries alone.
+    const mineToo = [holder, ...((car.details && car.details.movedFrom) || [])];
+    const sameOwner = (a, b) => a === b || [mineToo, ...groups].some((g) => g.includes(a) && g.includes(b));
+    const { counted, voided } = E.applyCorrections(all, sameOwner);
+    car.locked = counted.filter((e) => e.locked);
+    car.voided = voided.filter((e) => !e.locked);
+    car.entries = counted.filter((e) => !e.locked);
     // The story in the order things happened (an old invoice can be added later): by the entry's date, then by when
     // it was sealed. Mileage that goes down in that order, between readable sealed entries, is flagged.
     const day = (e) => (e.data && /^\d{4}-\d{2}-\d{2}$/.test(e.data.date) ? e.data.date : "9999-12-31");
     car.entries.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.blockNumber - b.blockNumber));
     let prev = null;
     for (const e of car.entries) {
-      if (!e.data || !e.sealOk) continue;
+      if (!e.data || !e.sealOk || !E.hasKm(e.data)) continue;
       if (prev && Number(e.data.km) < Number(prev.data.km)) e.down = Number(prev.data.km);
       prev = e;
     }
     // After the purchase of a used car, a reading below the km of the purchase.
     const since = car.details && car.details.since;
-    if (since && since.how === "used") for (const e of car.entries) if (e.data && e.sealOk && !e.down && e.data.date >= since.date && Number(e.data.km) < Number(since.km)) e.down = Number(since.km);
+    if (since && since.how === "used") for (const e of car.entries) if (e.data && e.sealOk && !e.down && E.hasKm(e.data) && e.data.date >= since.date && Number(e.data.km) < Number(since.km)) e.down = Number(since.km);
     // An entry dated before the car's registration.
     const reg = car.details && car.details.registered;
     if (reg) for (const e of car.entries) if (e.data && e.data.date < reg) e.beforeRegistration = true;
@@ -508,12 +546,39 @@ async function loadCars() {
     st.view = "cars";
     st.busy = null;
     render();
+    loadDues();
   } catch (e) { say(errorText(e)); }
 }
+
+/** The list's deadlines: each car read in full once, one at a time, behind the page; a car opened keeps its own up to date. */
+let readingDues = false;
+async function loadDues() {
+  if (readingDues) return;
+  readingDues = true;
+  try {
+    for (const c of st.cars.slice()) {
+      if (st.view !== "cars" || st.busy || !st.privateKey) break;
+      if (!c.key || st.dues[c.tokenId]) continue;
+      const account = st.account, dues = duesOf(await readCar(c.tokenId, true));
+      if (st.account !== account) break;
+      st.dues[c.tokenId] = dues;
+      if (st.view === "cars" && !st.busy && urgent(dues).length) render();
+    }
+  } catch { /* the next time the list is read */ }
+  readingDues = false;
+}
+/** What the car has to do next, from its entries, or from the card of who does not see them. */
+function duesOf(car) {
+  if (car.use && !car.key) return D.fromDates(car.use.card.due, { km: car.use.card.km });
+  const last = lastDated(car);
+  return D.deadlinesOf(car.entries, { registered: car.details && car.details.registered, km: last ? last.km : null });
+}
+const urgent = (dues) => dues.filter((d) => d.state === "soon" || d.state === "overdue");
 
 /** The page on screen, read again. A car that has passed to another account in the meantime leaves the list. */
 async function refresh() {
   if (st.busy || !["cars", "car"].includes(st.view)) return;
+  if (st.msg && st.msg.cls === "ok") st.msg = null; // said already
   busy(t().loading);
   try {
     if (st.view === "car" && st.car.use) {
@@ -590,7 +655,8 @@ async function openCar(tokenId, view = "car") {
     await loadPeople(car);
     await loadMine();
     st.car = car;
-    st.photos = view === "entry" ? [] : st.photos;
+    if (car.key) st.dues[tokenId] = duesOf(car);
+    if (view === "entry") readyEntry();
     st.view = view === "entry" && !car.key ? "car" : view;
     st.busy = null;
     render();
@@ -623,19 +689,22 @@ function lastDated(car) {
 /** The readings a new one is compared with: the sealed entries, or the card's latest one. */
 function readingsOf(car) {
   if (car.use && !car.key) return Number.isInteger(car.use.card.km) ? [{ km: car.use.card.km, date: car.use.card.kmDate || "" }] : [];
-  const out = (car.entries || []).filter((e) => e.data && e.sealOk && !e.down).map((e) => ({ km: Number(e.data.km), date: e.data.date }));
+  const out = (car.entries || []).filter((e) => e.data && e.sealOk && !e.down && E.hasKm(e.data)).map((e) => ({ km: Number(e.data.km), date: e.data.date }));
   const since = car.details && car.details.since;
   if (since && Number.isFinite(Number(since.km)) && since.date) out.push({ km: Number(since.km), date: since.date });
   return out;
 }
 
+/** The waiting entries already in the story, by their id on the server. */
+const sealedIds = (car) => new Set([...car.entries, ...(car.voided || [])].map((e) => e.data && e.data.pid).filter(Boolean));
+const cardFor = (car) => P.cardOf(car.details, lastDated(car), D.datesOf(duesOf(car)));
 /** The owner's side of an open car: who uses it, the entries waiting, and whether the car's key is with the right people. */
 async function loadPeople(car) {
   let l;
   try { l = await api("/api/people/list", { tokenId: car.tokenId }); } catch (e) { if (e.status === 401) throw e; car.peopleFailed = true; return; }
   car.people = l.people;
   car.waiting = [];
-  const sealed = new Set(car.entries.map((e) => e.data && e.data.pid).filter(Boolean));
+  const sealed = sealedIds(car);
   for (const e of l.entries) {
     // Sealed already, but the page closed before saying so to the server: said now, never sealed twice.
     if (sealed.has(e.id)) { api("/api/pending/done", { tokenId: car.tokenId, id: e.id, result: "sealed" }).catch(() => {}); continue; }
@@ -646,7 +715,7 @@ async function loadPeople(car) {
   if (!car.key || !car.details) return;
   if (car.pending === ZERO_ADDRESS) car.access = await P.accessOf(car.wraps, keyHolders(car));
   // Their card follows the details and the mileage, without asking anything.
-  const card = P.cardOf(car.details, lastDated(car));
+  const card = cardFor(car);
   for (const p of car.people) {
     const old = await P.openCard(fromB64(p.card), st.privateKey, st.keyRecord.publicKey);
     if (JSON.stringify(old) !== JSON.stringify(card)) sendPerson(car, p, p.scope).catch(() => {});
@@ -655,7 +724,7 @@ async function loadPeople(car) {
 /** The public keys that hold the car's key: the owner's and those of who sees the story. */
 const keyHolders = (car, people = car.people) => [st.keyRecord.publicKey, ...people.filter((p) => p.scope === "story").map((p) => p.publicKey)];
 async function sendPerson(car, p, scope) {
-  const card = toB64(await P.sealCard(P.cardOf(car.details, lastDated(car)), [p.publicKey, st.keyRecord.publicKey]));
+  const card = toB64(await P.sealCard(cardFor(car), [p.publicKey, st.keyRecord.publicKey]));
   return api("/api/people/set", { tokenId: car.tokenId, account: p.account, scope, card });
 }
 
@@ -669,9 +738,10 @@ async function sealAccess(car, people) {
   const key = C.newCarKey(), kid = nextKid(car);
   const wraps = [];
   for (const k of holders) wraps.push(await C.wrapFor(k, key));
-  const { offeredTo, offeredAt, offeredKm, offerKind, ring, ...details } = car.details; // eslint-disable-line no-unused-vars -- an earlier offer's
+  const { offeredTo, offeredAt, offeredKm, offerKind, ring, policies, why, ...details } = car.details; // eslint-disable-line no-unused-vars -- an earlier offer's, an earlier version's
   const story = holders.length > 1 ? { ring: Object.fromEntries(Object.entries({ ...car.keyring, [car.kid]: car.key }).map(([k, raw]) => [k, C.b64(raw)])) } : {};
-  const rec = await store(await C.encryptFile(key, kid, { ...details, ...story, access: new Date().toISOString() }, wraps));
+  const box = holders.length > 1 ? await E.boxPolicies(car.policyRing, holders) : null; // the insurance too, for who sees the whole story
+  const rec = await store(await C.encryptFile(key, kid, { ...details, ...story, ...(box ? { policies: box } : {}), access: new Date().toISOString() }, wraps));
   await send(IV.encodeFunctionData("updateRecord", [car.tokenId, rec.hash, toUtf8Bytes(rec.ref)]));
 }
 /** After someone was taken out on the server: the new key, or a plain warning when it was not confirmed. */
@@ -779,7 +849,7 @@ async function confirmWaiting() {
     st.view = "car";
     st.review = null;
     await openCar(c.tokenId);
-    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" };
+    if (!st.msg) st.msg = { text: tx.waitingSaved, cls: "ok" };
     render();
   } catch (err) { say(errorText(err)); }
 }
@@ -810,11 +880,11 @@ async function openUse(tokenId, view = "car") {
     if (u.scope === "story") { car = await readCar(tokenId, true, u.owner); if (!car.key || !car.details) car = null; }
     if (!car) car = { tokenId, details: null, key: null, entries: [], updates: [], keyring: {}, pending: ZERO_ADDRESS, storyMissing: u.scope === "story" };
     car.use = u;
-    const sealed = new Set(car.entries.map((e) => e.data && e.data.pid).filter(Boolean));
+    const sealed = sealedIds(car);
     car.mine = (await Promise.all(u.entries.map(async (e) => ({ ...e, ...((await P.openPending(fromB64(e.file), st.privateKey, st.keyRecord.publicKey)) || { entry: null }) }))))
       .filter((e) => !(car.key && (e.status === "sealed" || sealed.has(e.id)))).reverse(); // sealed ones are in the story
     st.car = car;
-    st.photos = view === "entry" ? [] : st.photos;
+    if (view === "entry") readyEntry();
     st.view = view;
     st.busy = null;
     render();
@@ -950,7 +1020,7 @@ function editDetails(form) {
   if (!make || !model) return say(tx.needMake);
   const registered = form.registered.value;
   if (registered && (!/^\d{4}-\d{2}-\d{2}$/.test(registered) || registered < "1900-01-01" || Date.parse(registered) > Date.now() + 86400000)) return say(tx.badRegistered);
-  const { offeredTo, offeredAt, offeredKm, offerKind, ring, received, ...base } = old; // eslint-disable-line no-unused-vars
+  const { offeredTo, offeredAt, offeredKm, offerKind, ring, received, why, ...base } = old; // eslint-disable-line no-unused-vars
   const next = { ...base, make, model, trim: form.trim.value.trim(), plate: form.plate.value.trim().toUpperCase() };
   if (registered) { next.registered = registered; next.year = Number(registered.slice(0, 4)); }
   if (form.how && form.how.value) {
@@ -959,15 +1029,24 @@ function editDetails(form) {
     if (sn.since.how === "new" && !next.registered) return say(tx.badRegistered);
     next.since = sn.since;
   }
-  const fields = ["make", "model", "trim", "registered", "plate"];
-  const changes = fields.filter((f) => String(old[f] || "") !== String(next[f] || "")).map((f) => [f, old[f] || "", next[f] || ""]);
-  if (JSON.stringify(old.since || null) !== JSON.stringify(next.since || null)) changes.push(["since", sinceText(old.since), sinceText(next.since)]);
+  const changes = detailChanges(old, next);
   if (old.received) next.received = old.received;
   if (!changes.length) return say(tx.noChanges, "warn");
+  const reason = form.why.value, more = form.whyNote.value.trim().slice(0, 200);
+  if (!reason) return say(tx.needReason);
+  if (reason === "other" && !more) return say(tx.needReasonNote);
+  next.why = { reason, ...(more ? { note: more } : {}) };
   st.review = { type: "details", back: "editCar", values: next, changes };
   st.view = "review";
   render();
 }
+
+/** What differs between two versions of the details: [field, before, after], in the page's language. */
+function detailChanges(a, b) {
+  const text = (d, f) => (f === "since" ? sinceText(d.since) : f === "registered" ? (d.registered ? fmtDate(d.registered) : "") : String(d[f] || ""));
+  return ["make", "model", "trim", "registered", "plate", "since"].map((f) => [f, text(a, f), text(b, f)]).filter(([, x, y]) => x !== y);
+}
+const detailLabel = (f) => ({ make: t().make, model: t().model, trim: t().trim.replace(/ \(.*\)$/, ""), registered: t().registered, plate: t().plate.replace(/ \(.*\)$/, ""), since: t().sinceTitle }[f]);
 
 async function confirmDetails() {
   const tx = t();
@@ -982,7 +1061,7 @@ async function confirmDetails() {
     st.view = "car";
     st.review = null;
     await openCar(st.car.tokenId);
-    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" };
+    if (!st.msg) st.msg = { text: tx.detailsSaved, cls: "ok" };
     render();
   } catch (e) { say(errorText(e)); }
 }
@@ -1039,10 +1118,12 @@ async function confirmSell() {
     const keys = [await C.wrapFor(st.keyRecord.publicKey, key), await C.wrapFor(publicKey, key)];
     // The latest reading goes with the offer: the buyer starts from it even without the entries.
     const offeredKm = lastReading(c);
-    const { offerKind, ring, access, ...current } = c.details; // eslint-disable-line no-unused-vars -- an earlier offer's, cancelled; who used the car
+    const { offerKind, ring, access, policies, why, ...current } = c.details; // eslint-disable-line no-unused-vars -- an earlier offer's, cancelled; who used the car
     if (current.movedFrom) current.movedFrom = current.movedFrom.filter((a) => a !== st.account);
     const story = withEntries ? { ring: Object.fromEntries(Object.entries({ ...c.keyring, [c.kid]: c.key }).map(([k, raw]) => [k, C.b64(raw)])) } : {};
-    const moving = move ? { offerKind: "move", movedFrom: [...(current.movedFrom || []), st.account] } : {};
+    // The insurance goes only where the owner goes: its keys are wrapped for their other account, never for a buyer.
+    const box = move ? await E.boxPolicies(c.policyRing, [st.keyRecord.publicKey, publicKey]) : null;
+    const moving = move ? { offerKind: "move", movedFrom: [...(current.movedFrom || []), st.account], ...(box ? { policies: box } : {}) } : {};
     const file = await C.encryptFile(key, kid, { ...current, offeredTo: buyer, offeredAt: new Date().toISOString(), ...(offeredKm !== null ? { offeredKm } : {}), ...story, ...moving }, keys);
     const rec = await store(file);
     await send(IV.encodeFunctionData("updateRecord", [c.tokenId, rec.hash, toUtf8Bytes(rec.ref)]));
@@ -1066,7 +1147,7 @@ function nextKid(car) {
 
 /** The car's latest known mileage: its highest sealed reading, or the km of how it came to its owner. */
 function lastReading(car) {
-  const kms = (car.entries || []).filter((e) => e.data && e.sealOk && !e.down && !e.beforeRegistration).map((e) => Number(e.data.km)).filter(Number.isFinite);
+  const kms = (car.entries || []).filter((e) => e.data && e.sealOk && !e.down && !e.beforeRegistration && E.hasKm(e.data)).map((e) => Number(e.data.km)).filter(Number.isFinite);
   const d = car.details || {};
   if (d.since && Number.isFinite(Number(d.since.km))) kms.push(Number(d.since.km));
   if (Number.isFinite(Number(d.offeredKm))) kms.push(Number(d.offeredKm));
@@ -1121,7 +1202,7 @@ async function receiveCar(form) {
     // Accepted once: if the details then fail (a refusal, the line), trying again writes only them.
     if (!c.accepted) { await send(IV.encodeFunctionData("acceptTransfer", [c.tokenId])); c.accepted = true; }
     busy(tx.encrypting);
-    const { offeredTo, offeredAt, offeredKm, offerKind, ring, access, moved, movedFrom, ...kept } = d; // eslint-disable-line no-unused-vars
+    const { offeredTo, offeredAt, offeredKm, offerKind, ring, access, moved, movedFrom, policies, why, ...kept } = d; // eslint-disable-line no-unused-vars
     const now = new Date().toISOString();
     const came = move ? { moved: now, movedFrom } : { since: { how: "used", date, km }, received: now };
     // A new key, for the new owner alone: whoever offered the car keeps the keys of what was written before (they
@@ -1159,7 +1240,7 @@ async function confirmCar() {
     st.view = "cars"; // the review leaves the screen before it leaves the memory
     st.review = null;
     await loadCars();
-    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" }; // once the new data is on the screen (a loading error stays)
+    if (!st.msg) st.msg = { text: tx.carSaved, cls: "ok" }; // once the new data is on the screen (a loading error stays)
     render();
   } catch (e) { say(errorText(e)); }
 }
@@ -1169,15 +1250,15 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const ZERO32 = "0x" + "0".repeat(64);
 
 /** A photo re-encoded on the device: JPEG at most 1600 px, without its metadata (position, camera, date). */
-async function reencode(file) {
+async function reencode(file, side = 1600, quality = 0.82) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, side / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * scale)), hh = Math.max(1, Math.round(bmp.height * scale));
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = hh;
   canvas.getContext("2d").drawImage(bmp, 0, 0, w, hh);
   bmp.close && bmp.close();
-  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.82));
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return { bytes, w, h: hh, url: URL.createObjectURL(blob) };
 }
@@ -1188,7 +1269,7 @@ async function addPhotos(input) {
   input.value = "";
   st.photos = st.photos || [];
   for (const f of files) {
-    if (st.photos.length >= MAX_PHOTOS) { say(tx.maxPhotos(MAX_PHOTOS), "warn"); break; }
+    if (st.photos.length + (st.fixing ? (st.fixing.data.photos || []).length : 0) >= MAX_PHOTOS) { say(tx.maxPhotos(MAX_PHOTOS), "warn"); break; }
     if (!/^image\//.test(f.type)) { say(tx.notAPhoto, "warn"); continue; }
     try { st.photos.push(await reencode(f)); } catch { say(tx.notAPhoto, "warn"); }
   }
@@ -1196,55 +1277,163 @@ async function addPhotos(input) {
 }
 function removePhoto(i) { const [p] = st.photos.splice(i, 1); if (p) URL.revokeObjectURL(p.url); render(); }
 
-async function writeEntry(tokenId, key, kid, entry, photos = []) {
+/**
+ * Seals an entry of the car `tokenId`. An insurance entry has a key of its own (site/app/entries.js), for `holders`:
+ * the public keys of the owner and of who sees the whole story.
+ */
+async function writeEntry(tokenId, key, kid, entry, photos = [], holders = [st.keyRecord.publicKey]) {
   busy(t().encrypting);
-  // The photos first: each encrypted with the car key and stored; the entry lists them.
+  const policy = entry.kind === "insurance" ? { key: C.newCarKey(), kid: E.newPolicyKid() } : null;
+  const body = { ...entry };
+  // The photos first: each encrypted with the car key (or the policy's) and stored; the entry lists them, after
+  // those a correction keeps.
   if (photos.length) {
-    entry.photos = [];
+    body.photos = [...(entry.photos || [])];
     for (const p of photos) {
-      const rec = await store(await C.encryptBlob(key, kid, p.bytes), "file");
-      entry.photos.push({ ref: rec.ref, hash: rec.hash, type: "image/jpeg", w: p.w, h: p.h });
+      const rec = await store(await C.encryptBlob(policy ? policy.key : key, policy ? policy.kid : kid, p.bytes), "file");
+      body.photos.push({ ref: rec.ref, hash: rec.hash, type: "image/jpeg", w: p.w, h: p.h, ...(policy ? { kid: policy.kid } : {}) });
     }
     busy(t().encrypting);
   }
   const salt = C.newSalt();
-  const file = await C.encryptFile(key, kid, { v: 1, ...entry, salt });
+  const inside = policy ? await E.sealPolicy(body, policy.key, policy.kid, holders) : body;
+  const file = await C.encryptFile(key, kid, { v: 1, ...inside, salt });
   const rec = await store(file);
   await send(IV.encodeFunctionData("logEntry", [tokenId, C.kmCommitment(entry.km, salt), rec.hash, toUtf8Bytes(rec.ref)]));
 }
 
-function addEntry(form) {
-  const tx = t();
-  const km = Number(form.km.value);
-  if (!Number.isInteger(km) || km < 0 || km > 5000000) return say(tx.badKm);
-  const date = form.date.value;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Date.parse(date) > Date.now() + 86400000) return say(tx.badDate);
-  const num = (text) => (text.trim() ? Number(text.trim().replace(",", ".")) : null);
-  const cost = num(form.cost.value);
-  if (cost !== null && !(cost >= 0 && cost < 1e7)) return say(tx.badCost);
-  const litres = num(form.litres.value);
-  if (litres !== null && !(litres > 0 && litres < 1000)) return say(tx.badLitres);
-  const entry = { kind: form.kind.value, date, km, note: form.note.value.trim().slice(0, 1000) };
+/** The values of an entry as its form's fields, to correct it. */
+function draftOf(v) {
+  const amount = (n) => String(n).replace(".", st.lang === "it" ? "," : ".");
+  const ins = v.ins || {}, next = v.next || {};
+  const d = { kind: v.kind, date: v.date, km: E.hasKm(v) ? String(v.km) : "", cost: v.costCents !== undefined ? amount((v.costCents / 100).toFixed(2)) : "", litres: v.litres !== undefined ? amount(v.litres) : "",
+    full: v.full ? "on" : "", note: v.note || "", company: ins.company || "", policy: ins.policy || "", from: v.from || v.date, until: v.until || "", nextDate: next.date || "", nextKm: next.km ? String(next.km) : "", reason: "", reasonNote: "" };
+  for (const c of E.COVERS) d["cover_" + c] = (ins.covers || []).includes(c) ? "on" : "";
+  return d;
+}
+/** The latest km known on a day: what an entry without a mileage of its own (insurance, road tax) seals. */
+function kmOn(car, date) {
+  const before = readingsOf(car).filter((x) => x.date <= date).map((x) => x.km);
+  return before.length ? Math.max(...before) : 0;
+}
+
+/** The form's values as an entry, or the words of what is wrong. Each kind has its own fields. */
+function readEntry(form, kind) {
+  const tx = t(), today = D.localDay(Date.now());
+  const num = (el) => (el && el.value.trim() ? Number(el.value.trim().replace(",", ".")) : null);
+  const entry = { kind };
+  if (kind === "insurance") {
+    const from = form.from.value, until = form.until.value;
+    if (!isDay(from) || from < "1990-01-01" || Date.parse(from) > Date.now() + 366 * 86400000) return { error: tx.badDate };
+    if (!isDay(until) || until <= from) return { error: tx.badUntil };
+    Object.assign(entry, { date: from < today ? from : today, from, until });
+  } else {
+    entry.date = form.date ? form.date.value : st.fixing.data.date;
+    if (!isDay(entry.date) || Date.parse(entry.date) > Date.now() + 86400000) return { error: tx.badDate };
+    if (kind === "tax") {
+      entry.until = form.until.value;
+      if (!isDay(entry.until) || entry.until < "1990-01-01") return { error: tx.badUntil };
+    }
+  }
+  if (E.hasKm(entry)) {
+    entry.km = form.km.value.trim() === "" ? NaN : Number(form.km.value);
+    if (!Number.isInteger(entry.km) || entry.km < 0 || entry.km > 5000000) return { error: tx.badKm };
+  } else entry.km = kmOn(st.car, entry.date);
+  const cost = num(form.cost);
+  if (cost !== null && !(cost >= 0 && cost < 1e7)) return { error: tx.badCost };
   if (cost !== null) entry.costCents = Math.round(cost * 100);
-  if (litres !== null && entry.kind === "fuel") entry.litres = Math.round(litres * 100) / 100;
-  st.review = { type: "entry", back: "entry", values: entry };
+  const litres = num(form.litres);
+  if (litres !== null && !(litres > 0 && litres < 1000)) return { error: tx.badLitres };
+  if (litres !== null) entry.litres = Math.round(litres * 100) / 100;
+  if (form.full) entry.full = form.full.checked;
+  if (form.company) {
+    const company = form.company.value.trim().slice(0, 80), policy = form.policy.value.trim().slice(0, 60), covers = E.COVERS.filter((c) => form["cover_" + c].checked);
+    if (!company) return { error: tx.needCompany };
+    entry.ins = { company, ...(policy ? { policy } : {}), ...(covers.length ? { covers } : {}) };
+  }
+  if (form.nextDate) {
+    const date = form.nextDate.value, km = num(form.nextKm);
+    if ((date && (!isDay(date) || date <= entry.date)) || (km !== null && !(Number.isInteger(km) && km > entry.km && km <= 5000000))) return { error: tx.badNext };
+    if (date || km !== null) entry.next = { ...(date ? { date } : {}), ...(km !== null ? { km } : {}) };
+  }
+  entry.note = form.note ? form.note.value.trim().slice(0, 1000) : "";
+  return { entry };
+}
+
+function addEntry(form) {
+  const tx = t(), fixing = st.fixing;
+  if (!fixing) {
+    const { entry, error } = readEntry(form, form.kind.value);
+    if (error) return say(error);
+    st.review = { type: "entry", back: "entry", values: entry };
+  } else {
+    const reason = form.reason.value, more = form.reasonNote ? form.reasonNote.value.trim().slice(0, 200) : "";
+    if (!reason) return say(tx.needReason);
+    if (reason === "other" && !more) return say(tx.needReasonNote);
+    const gone = E.VOIDS.includes(reason), old = fixing.data;
+    const kept = (old.photos || []).map((p) => ({ ...p, kid: p.kid || fixing.kid }));
+    let values;
+    if (gone) { values = { ...old }; delete values.salt; delete values.v; delete values.fix; } else {
+      const { entry, error } = readEntry(form, form.kind ? form.kind.value : old.kind);
+      if (error) return say(error);
+      values = { ...entry, ...(old.by ? { by: old.by } : {}), ...(old.pid ? { pid: old.pid } : {}) };
+      const back = old.fix && old.fix.void; // an entry taken out by mistake returns with the same values
+      if (!back && !entryChanges(old, values).length && !(st.photos || []).length) return say(tx.noChanges, "warn");
+    }
+    if (kept.length) values.photos = kept;
+    values.fix = { of: fixing.id, reason, ...(more ? { note: more } : {}), ...(gone ? { void: true } : {}) };
+    st.review = { type: "entry", back: "entry", values, old, gone };
+  }
   st.view = "review";
   render();
 }
+
+/** What an entry says, a name and a value at a time: the review, a correction's changes and the PDF read it from here. */
+function entryRows(v) {
+  const tx = t(), bare = (s) => s.replace(/ \(.*\)$/, "");
+  const ins = v.ins || {}, next = v.next || {};
+  return [
+    ["kind", tx.kind, tx.kinds[v.kind] || v.kind],
+    v.kind === "insurance" ? ["from", tx.coverFrom, v.from ? fmtDate(v.from) : ""] : ["date", tx.date, fmtDate(v.date)],
+    ["until", v.kind === "tax" ? tx.paidUntil : tx.coverUntil, v.until ? fmtDate(v.until) : ""],
+    ["company", tx.company, ins.company],
+    ["policy", bare(tx.policy), ins.policy],
+    ["covers", tx.coversTitle, (ins.covers || []).map((c) => tx.covers[c]).filter(Boolean).join(", ")],
+    ["km", tx.km, E.hasKm(v) ? tx.lastKm(Number(v.km)) : ""],
+    ["cost", bare(tx.cost), v.costCents !== undefined ? tx.money(v.costCents) : ""],
+    ["litres", bare(tx.litres), v.litres !== undefined ? tx.num(v.litres, 2) : ""],
+    ["full", tx.fullLabel, v.full === true ? tx.yes : v.full === false ? tx.no : ""],
+    ["next", tx.nextService, nextText(next)],
+    ["note", bare(tx.note), v.note],
+  ].filter((x) => x[2] !== "" && x[2] !== undefined && x[2] !== null);
+}
+const nextText = (next) => [next.date ? fmtDate(next.date) : null, next.km ? t().lastKm(next.km) : null].filter(Boolean).join(` ${t().or} `);
+/** What a correction changed: [name of the field, its label, before, after]. */
+function entryChanges(a, b) {
+  const x = entryRows(a), y = entryRows(b);
+  const keys = [...new Set([...x, ...y].map((r) => r[0]))];
+  const row = (list, k) => list.find((r) => r[0] === k);
+  return keys.map((k) => [k, (row(y, k) || row(x, k))[1], (row(x, k) || [])[2] || "", (row(y, k) || [])[2] || ""]).filter((c) => c[2] !== c[3]);
+}
+const reasonText = (fix, words = t().reasons) => [words[fix.reason] || "", fix.note].filter(Boolean).join(": ");
 
 async function confirmEntry() {
   const tx = t();
   if (st.car.use) return sendToOwner();
   st.msg = null;
   try {
-    await writeEntry(st.car.tokenId, st.car.key, st.car.kid, st.review.values, st.photos || []);
+    const v = st.review.values;
+    if (v.kind === "insurance" && st.car.peopleFailed) return say(tx.tryLater); // who sees the story would miss its key
+    await writeEntry(st.car.tokenId, st.car.key, st.car.kid, v, st.photos || [], keyHolders(st.car, st.car.people || []));
+    const done = v.fix ? tx.fixSaved : tx.savedKinds[v.kind];
+    st.fixing = null;
     for (const p of st.photos || []) URL.revokeObjectURL(p.url);
     st.photos = [];
     doneWith("entry");
     st.view = "car";
     st.review = null;
     await openCar(st.car.tokenId);
-    if (!st.msg) st.msg = { text: tx.saved, cls: "ok" }; // once the new data is on the screen (a loading error stays)
+    if (!st.msg) st.msg = { text: done, cls: "ok" }; // once the new data is on the screen (a loading error stays)
     render();
   } catch (e) { say(errorText(e)); }
 }
@@ -1324,10 +1513,10 @@ function viewCars() {
   return h("section", {},
     h("div", { class: "row" }, h("h2", {}, tx.myCars), refreshBtn()),
     st.cars.length
-      ? h("ul", { class: "cars" }, st.cars.map((c) => carCard("car-" + c.tokenId, () => openCar(c.tokenId), c.key ? () => { st.msg = null; openCar(c.tokenId, "entry"); } : null, "",
+      ? h("ul", { class: "cars" }, st.cars.map((c) => carCard("car-" + c.tokenId, () => { st.msg = null; openCar(c.tokenId); }, c.key ? () => { st.msg = null; openCar(c.tokenId, "entry"); } : null, "",
           h("span", { class: "car-name", id: "car-" + c.tokenId }, carName(c)),
           h("span", { class: "car-sub" }, c.details ? [c.details.year, c.details.plate].filter(Boolean).join(" · ") : ""),
-          h("span", { class: "tags" }, st.toConfirm[c.tokenId] ? h("span", { class: "tag warn" }, tx.waitingCount(st.toConfirm[c.tokenId])) : null, statusTag(c)))))
+          h("span", { class: "tags" }, st.toConfirm[c.tokenId] ? h("span", { class: "tag warn" }, tx.waitingCount(st.toConfirm[c.tokenId])) : null, dueTags(st.dues[c.tokenId]), statusTag(c)))))
       : h("p", { class: "empty" }, tx.noCars),
     btn(tx.addCar, () => { st.msg = null; st.view = "add"; render(); }, (st.cars.length ? "ghost" : "primary") + " wide"),
     (st.offered || []).length ? h("div", { class: "offered" }, h("h3", {}, tx.offeredToYou),
@@ -1335,8 +1524,11 @@ function viewCars() {
         h("span", { class: "car-name" }, carName(c)), h("span", { class: "car-sub" }, tx.offeredHint), statusTag(c)))))) : null,
     viewUses(),
     st.myProfile ? h("div", { class: "my-name" }, h("span", { class: "dim small" }, tx.yourName), profileChip(st.myProfile, h("small", {}, tx.yourNameHint))) : null,
-    h("p", { class: "dim small" }, tx.carsCount(st.cars.length, max)));
+    h("p", { class: "dim small" }, tx.carsCount(st.cars.length, max)),
+    signOutBtn());
 }
+/** At the end of the page, far from the frequent buttons: signing out is rare. */
+const signOutBtn = () => btn(t().signOut, signOut, "ghost wide sign-out");
 
 const useName = (u) => [u.card.make, u.card.model, u.card.trim].filter(Boolean).join(" ") || t().aCar;
 /** In the list: the invitations to answer, then the cars used, apart from one's own. */
@@ -1351,7 +1543,7 @@ function viewUses() {
       const n = u.entries.filter((e) => e.status === "pending").length, id = "use-" + u.tokenId;
       return carCard(id, () => { st.msg = null; openUse(u.tokenId); }, () => { st.msg = null; openUse(u.tokenId, "entry"); }, "",
         h("span", { class: "car-name", id }, useName(u)), h("span", { class: "car-sub" }, [u.card.plate, tx.carOf(u.ownerProfile.tag)].filter(Boolean).join(" · ")),
-        n ? h("span", { class: "tag warn" }, tx.yoursWaiting(n)) : null);
+        h("span", { class: "tags" }, n ? h("span", { class: "tag warn" }, tx.yoursWaiting(n)) : null, dueTags(D.fromDates(u.card.due, { km: u.card.km }))));
     }))) : null,
     st.minePending ? h("p", { class: "dim small" }, tx.usesUnavailable) : null];
 }
@@ -1373,9 +1565,20 @@ function entryLines(e) {
   if (!v) return h("p", { class: "warn small" }, tx.waitingUnreadable);
   return [h("div", { class: "entry-head" }, h("b", {}, tx.kinds[v.kind]), h("span", { class: "dim" }, fmtDate(v.date))),
     h("div", { class: "entry-km" }, tx.lastKm(v.km)),
-    v.costCents !== undefined || v.litres !== undefined ? h("div", { class: "dim small" }, [v.costCents !== undefined ? tx.money(v.costCents) : null, v.litres !== undefined ? `${tx.num(v.litres, 2)} l` : null].filter(Boolean).join(" · ")) : null,
-    v.note ? h("p", { class: "note" }, v.note) : null,
+    entryFacts(v),
     e.photos.length ? h("div", { class: "thumbs" }, e.photos.map((id) => h("img", { alt: "", class: "thumb", "data-waiting": id, "data-entry": e.id, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null];
+}
+/** Under an entry's date and mileage: what its kind says, the cost and the note. */
+function entryFacts(v) {
+  const tx = t(), ins = v.ins || {};
+  const money = [v.costCents !== undefined ? tx.money(v.costCents) : null, v.litres !== undefined ? `${tx.num(v.litres, 2)} l` : null, v.litres && v.costCents ? `${tx.money(v.costCents / v.litres)}/l` : null, v.full ? tx.fullShort : null].filter(Boolean);
+  return [
+    v.until ? h("div", { class: "entry-km" }, [ins.company, tx.untilText(fmtDate(v.until))].filter(Boolean).join(" · ")) : null,
+    (ins.covers || []).length ? h("div", { class: "dim small" }, ins.covers.map((c) => tx.covers[c]).filter(Boolean).join(", ")) : null,
+    ins.policy ? h("div", { class: "dim small" }, tx.policyNo(ins.policy)) : null,
+    money.length ? h("div", { class: "dim small" }, money.join(" · ")) : null,
+    v.next && nextText(v.next) ? h("div", { class: "dim small" }, `${tx.nextService}: ${nextText(v.next)}`) : null,
+    v.note ? h("p", { class: "note" }, v.note) : null];
 }
 
 /** On the owner's page of a car: the key to renew, the entries to confirm, who uses it. */
@@ -1445,7 +1648,7 @@ function viewUse() {
   const tx = t(), c = st.car, d = c.use.card;
   return h("section", { class: "car-page" }, carHead(c, useName(c.use), d.plate, d.km),
     c.storyMissing ? h("p", { class: "warn small" }, tx.storyMissing) : null,
-    viewMine(c), btn(tx.leave, leaveCar, "ghost wide leave"), entryBar());
+    viewDeadlines(c), viewMine(c), btn(tx.leave, leaveCar, "ghost wide leave"), entryBar());
 }
 /** The top of a car's page: its name, plate and latest km; whose it is, for who uses it; the way to "Manage the car". */
 function carHead(c, name, plate, km) {
@@ -1466,6 +1669,7 @@ function viewManage(c) {
   return h("section", { class: "manage", id: "manage" }, h("h3", {}, tx.manage),
     h("div", { class: "manage-box" },
       row(tx.editDetails, tx.editDetailsHint, go("editCar")),
+      row(tx.download, tx.downloadHint, go("download")),
       free && c.people ? row(tx.share, tx.shareHint, go("share", () => { delete st.drafts.share; })) : null,
       free ? row(tx.move, tx.moveHint, go("sell", () => { st.sellMove = true; delete st.drafts.sell; })) : null),
     free ? h("div", { class: "manage-box" }, row(tx.sell, tx.sellHint, go("sell", () => { st.sellMove = false; delete st.drafts.sell; }))) : null);
@@ -1525,7 +1729,7 @@ function viewAdd() {
         field(tx.plate, { type: "text", name: "plate", maxlength: "12", autocapitalize: "characters" }, tx.plateHint),
         field(tx.startKm, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true }, tx.startKmHint)),
       sinceFields(null),
-      submit(tx.save)),
+      submit(tx.goOn)),
     btn(tx.back, () => { st.msg = null; st.view = "cars"; render(); }, "link"));
 }
 
@@ -1539,32 +1743,36 @@ function viewCar() {
   // Entries of an earlier owner that were not handed over: one line, not one unreadable box each.
   const hidden = c.entries.filter((e) => !e.data && e.previous);
   const story = c.entries.filter((e) => e.data || !e.previous);
+  for (const e of c.voided) story.push({ gone: true, e, data: { date: e.data.date }, blockNumber: e.blockNumber });
+  for (const e of c.locked) if (e.data) story.push({ lockedPolicy: true, previous: e.previous, data: { date: e.data.date }, blockNumber: e.blockNumber });
   if (hidden.length) story.push({ previousGroup: true, count: hidden.length, data: { date: "0000-00-00" } });
   if (d.registered) story.unshift({ registration: true, data: { date: d.registered } });
   // A used car's purchase, from the details; when it was the handover through CarTrace, its km go on that row.
   const handover = d.since && d.since.how === "used" && d.received && d.since.date === d.received.slice(0, 10);
   if (d.since && d.since.how === "used" && !handover) story.push({ purchase: true, data: { date: d.since.date, km: Number(d.since.km) } });
-  for (const u of c.updates || []) story.push({ update: true, kind: u.kind, data: { date: u.date }, blockNumber: u.blockNumber });
+  for (const u of c.updates || []) story.push({ update: true, kind: u.kind, change: u.kind === "updated" ? u.change : null, data: { date: u.date }, blockNumber: u.blockNumber });
   const day = (e) => (e.data && e.data.date) || "9999-12-31";
   story.sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : (a.blockNumber || 0) - (b.blockNumber || 0)));
   // The latest entries first; the rest of the story on request (the updates of the details do not count).
   const LATEST = 5;
   const latest = story.slice().reverse();
   let shown = 0;
-  const cut = st.storyAll ? -1 : latest.findIndex((e) => !e.update && ++shown > LATEST);
+  const cut = st.storyAll ? -1 : latest.findIndex((e) => !e.update && !e.lockedPolicy && ++shown > LATEST);
   const last = lastDated(c);
   return h("section", { class: "car-page" },
     carHead(c, carName(c), d.plate, last ? last.km : null),
     c.unreadable ? h("p", { class: "warn" }, tx.unreadable) : null,
     c.use ? viewMine(c) : viewToConfirm(c),
     c.pending !== ZERO_ADDRESS && !c.use ? h("div", { class: "pending" }, h("p", {}, tx.offerPending(c.pending)), btn(tx.cancelOffer, cancelOffer, "ghost small")) : null,
-    c.key ? viewInspection(c) : null,
+    c.key ? viewDeadlines(c) : null,
     h("h3", { class: "part" }, tx.story),
     story.length
-      ? h("ul", { class: "entries story" }, (cut < 0 ? latest : latest.slice(0, cut)).map((e) => h("li", { class: e.update ? "thin" : e.registration || e.purchase ? "registration" : null },
+      ? h("ul", { class: "entries story" }, (cut < 0 ? latest : latest.slice(0, cut)).map((e) => h("li", { class: e.update || e.lockedPolicy ? "thin" : e.gone ? "gone" : e.registration || e.purchase ? "registration" : null },
           e.update
-            ? [h("div", { class: "entry-head" }, h("b", {}, { offered: tx.versionOffered, received: tx.versionReceived, moved: tx.versionMoved, access: tx.versionAccess }[e.kind] || tx.detailsUpdated), h("span", { class: "dim" }, fmtDate(e.data.date))),
+            ? [h("div", { class: "entry-head" }, h("b", {}, { offered: tx.versionOffered, received: tx.versionReceived, moved: tx.versionMoved, access: tx.versionAccess }[e.kind] || (e.change && e.change.after.why && e.change.after.why.reason === "typing" ? tx.detailsCorrected : tx.detailsUpdated)), h("span", { class: "dim" }, fmtDate(e.data.date))),
                handover && e.kind === "received" && e.data.date === d.since.date ? h("div", { class: "entry-km" }, tx.lastKm(Number(d.since.km))) : null,
+               e.change ? detailChanges(e.change.before, e.change.after).map(([f, a, b]) => h("p", { class: "small" }, `${detailLabel(f)}: `, h("s", {}, a || "—"), " → ", b || "—")) : null,
+               e.change && e.change.after.why ? h("p", { class: "dim small" }, `${tx.reason}: ${reasonText(e.change.after.why, tx.whys)}`) : null,
                h("p", { class: "dim small" }, { offered: tx.versionOfferedNote, received: tx.versionReceivedNote, moved: tx.versionMovedNote, access: tx.versionAccessNote }[e.kind] || tx.detailsUpdatedNote)]
             : e.registration
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.registration), h("span", { class: "dim" }, fmtDate(e.data.date))),
@@ -1575,15 +1783,22 @@ function viewCar() {
                h("div", { class: "entry-km" }, tx.lastKm(e.data.km)), h("p", { class: "dim small" }, tx.registrationNote)]
             : e.previousGroup
             ? [h("div", { class: "entry-head" }, h("b", {}, tx.previousHidden(e.count)), h("span", { class: "dim" }, "")), h("p", { class: "dim small" }, tx.previousHiddenNote)]
+            : e.lockedPolicy
+            ? [h("div", { class: "entry-head" }, h("b", {}, tx.kinds.insurance), h("span", { class: "dim" }, fmtDate(e.data.date))), h("p", { class: "dim small" }, e.previous ? tx.policyStays : tx.unreadable)]
+            : e.gone
+            ? [h("span", { class: "tag off" }, `${tx.notCounted}: ${reasonText(e.e.data.fix)}`),
+               h("s", { class: "entry-head" }, h("b", {}, tx.kinds[e.e.data.kind] || e.e.data.kind), h("span", { class: "dim" }, fmtDate(e.e.data.date))),
+               h("s", {}, h("div", { class: "dim small" }, [E.hasKm(e.e.data) ? tx.lastKm(Number(e.e.data.km)) : null, e.e.data.costCents !== undefined ? tx.money(e.e.data.costCents) : null].filter(Boolean).join(" · "))),
+               correctRow(c, e.e)]
             : e.data
-            ? [e.previous ? h("span", { class: "tag" }, tx.previousOwner) : null, e.data.by && typeof e.data.by.tag === "string" ? h("span", { class: "tag by" }, tx.addedBy(e.data.by.tag)) : null, h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
-               h("div", { class: "entry-km" }, tx.lastKm(Number(e.data.km)), " ", e.sealOk ? h("span", { class: "seal ok", title: tx.kmOkHint }, "✓ " + tx.kmOk) : h("span", { class: "seal bad" }, tx.kmBad)),
+            ? [e.history ? h("span", { class: "tag" }, tx.corrected) : null, e.previous ? h("span", { class: "tag" }, tx.previousOwner) : null, e.data.by && typeof e.data.by.tag === "string" ? h("span", { class: "tag by" }, tx.addedBy(e.data.by.tag)) : null, h("div", { class: "entry-head" }, h("b", {}, (tx.kinds[e.data.kind] || e.data.kind)), h("span", { class: "dim" }, fmtDate(e.data.date))),
+               !E.hasKm(e.data) ? null : h("div", { class: "entry-km" }, tx.lastKm(Number(e.data.km)), " ", e.sealOk ? h("span", { class: "seal ok", title: tx.kmOkHint }, "✓ " + tx.kmOk) : h("span", { class: "seal bad" }, tx.kmBad)),
                e.data.kind === "start" ? h("p", { class: "dim small" }, tx.startNote) : null,
                e.down ? h("p", { class: "warn small" }, tx.kmDown(e.down, Number(e.data.km))) : null,
                e.beforeRegistration ? h("p", { class: "warn small" }, tx.beforeRegistration) : null,
-               e.data.costCents !== undefined || e.data.litres !== undefined ? h("div", { class: "dim small" }, [e.data.costCents !== undefined ? tx.money(e.data.costCents) : null, e.data.litres !== undefined ? `${tx.num(e.data.litres, 2)} l` : null, e.data.litres && e.data.costCents ? `${tx.money(e.data.costCents / e.data.litres)}/l` : null].filter(Boolean).join(" · ")) : null,
-               e.data.note ? h("p", { class: "note" }, e.data.note) : null,
-               Array.isArray(e.data.photos) && e.data.photos.length ? h("div", { class: "thumbs" }, e.data.photos.map((p) => h("img", { alt: "", class: "thumb", "data-ref": p.ref, "data-hash": p.hash, "data-kid": e.kid || c.kid, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null]
+               entryFacts(e.data),
+               Array.isArray(e.data.photos) && e.data.photos.length ? h("div", { class: "thumbs" }, e.data.photos.map((p) => h("img", { alt: "", class: "thumb", "data-ref": p.ref, "data-hash": p.hash, "data-kid": p.kid || e.kid || c.kid, onclick: (ev) => { if (ev.target.src) { st.lightbox = ev.target.src; render(); } } }))) : null,
+               historyOf(e), correctRow(c, e)]
             : h("span", { class: "dim" }, tx.unreadable))))
       : h("p", { class: "empty" }, tx.noEntries),
     cut < 0 ? null : btn(tx.wholeStory, () => { st.storyAll = true; render(); }, "ghost wide"),
@@ -1591,6 +1806,149 @@ function viewCar() {
     rows.length ? fold("details", tx.carData, h("dl", { class: "details" }, rows.map(([k, v]) => [h("dt", {}, k), dd(v)]))) : null,
     c.use ? btn(tx.leave, leaveCar, "ghost wide leave") : [viewPeople(c), c.key && c.details ? viewManage(c) : null],
     c.key ? entryBar() : null);
+}
+
+/** What each correction of an entry changed, from the first version on, and why: nothing disappears. */
+function historyOf(e) {
+  if (!e.history) return null;
+  const tx = t(), versions = [...e.history, e];
+  return h("div", { class: "history" }, versions.slice(1).map((v, i) => {
+    const old = versions[i];
+    if (!old.data) return null;
+    return h("div", {}, v.data.fix.void ? h("p", {}, tx.notCounted) : entryChanges(old.data, v.data).map(([, label, a, b]) => h("p", {}, `${label}: `, h("s", {}, a || "—"), " → ", b || "—")),
+      h("p", { class: "dim" }, `${tx.reason}: ${reasonText(v.data.fix)}`));
+  }));
+}
+/** The owner's own entries can be corrected: the word at the bottom of each, out of the way of the rest. */
+const correctRow = (c, e) => (c.use || e.previous || !c.key || !c.details ? null
+  : h("div", { class: "correct" }, h("button", { type: "button", class: "link small", disabled: st.busy ? true : null, "aria-label": `${t().correct}: ${t().kinds[e.data.kind] || ""} ${fmtDate(e.data.date)}`, onclick: () => startEntry(null, e) }, t().correct)));
+
+/** Name and time left of a deadline that asks for attention, for the list of cars. */
+const dueTags = (dues) => urgent(dues || []).map((d) => h("span", { class: "tag " + (d.state === "overdue" ? "off" : "warn") }, d.state === "overdue" ? t().dueOver(t().dueNames[d.kind]) : d.days !== null && d.days <= 30 ? t().dueSoon(t().dueNames[d.kind], d.days) : t().dueNear(t().dueNames[d.kind])));
+/** Insurance, road tax, inspection, next service: one closed line while nothing is near, open and coloured otherwise. */
+function viewDeadlines(c) {
+  const tx = t(), list = duesOf(c), owner = !c.use;
+  if (!owner && !list.some((d) => d.state !== "none")) return null;
+  const now = urgent(list), rest = list.filter((d) => !now.includes(d) && (owner || d.state !== "none"));
+  const when = (d) => [d.date ? fmtDate(d.date) : null, d.km ? tx.lastKm(d.km) : null].filter(Boolean).join(` ${tx.or} `);
+  const text = (d) => (d.state === "none" ? tx.dueMissing : d.state === "overdue" ? tx.dueWas(when(d)) : d.state === "soon" && d.days !== null && d.days <= 30 ? tx.dueIn(when(d), d.days) : when(d));
+  const kind = { insurance: "insurance", tax: "tax", inspection: "inspection", service: "service" };
+  const row = (d) => h("li", { class: "due " + d.state },
+    h("div", {}, h("b", {}, tx.dueNames[d.kind]), h("span", {}, text(d))),
+    now.includes(d) && tx.dueNotes[d.kind] ? h("p", { class: "dim small" }, tx.dueNotes[d.kind]) : null,
+    h("div", { class: "row-actions" },
+      owner && d.state !== "far" ? btn(d.state === "none" ? tx.addIt : tx.dueDone[d.kind], () => startEntry(kind[d.kind]), (d.state === "none" ? "ghost" : "primary") + " small") : null,
+      d.date && d.state !== "overdue" ? btn(tx.toCalendar, () => addToCalendar(c, d), "ghost small") : null));
+  const far = rest.filter((d) => d.state === "far" && d.date).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+  const title = now.length ? tx.otherDues : far ? tx.nextDue(tx.dueNames[far.kind], fmtDate(far.date)) : tx.dues;
+  return [
+    now.length ? h("section", { class: "alert" + (now.some((d) => d.state === "overdue") ? " over" : ""), "aria-label": tx.dues }, h("h3", {}, tx.dues), h("ul", { class: "dues" }, now.map(row))) : null,
+    rest.length ? fold("dues", title, h("ul", { class: "dues" }, rest.map(row)), owner ? h("p", { class: "dim small" }, tx.inspectionNote) : null) : null];
+}
+const carLabel = (c) => [c.details ? [c.details.make, c.details.model].filter(Boolean).join(" ") : useName(c.use), (c.details || c.use.card).plate].filter(Boolean).join(" ");
+/** A name for a file, from words: letters, digits and dashes. */
+const fileName = (...words) => words.join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+/** Gives the person a file made on this device. */
+function saveFile(content, type, name) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = h("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function addToCalendar(c, d) {
+  const tx = t(), name = tx.dueNames[d.kind];
+  saveFile(D.calendarFile({ date: d.date, title: `${name}: ${carLabel(c)}`, note: tx.calendarNote }), "text/calendar", fileName(name, carLabel(c), d.date) + ".ics");
+  say(tx.calendarDone, "ok");
+}
+
+/** The story as a PDF made here: whole, or without costs, notes, photos and insurance, to show to someone. */
+function viewDownload() {
+  const tx = t();
+  return h("section", { class: "panel" }, h("h2", {}, tx.downloadTitle), h("p", { class: "dim" }, carName(st.car)), h("p", { class: "dim" }, tx.downloadLead),
+    form(downloadStory,
+      h("fieldset", { class: "choice" }, h("legend", {}, tx.whatInside),
+        h("label", { class: "radio" }, h("input", { type: "radio", name: "what", value: "full", checked: true }), h("span", {}, h("b", {}, tx.pdfFull), h("small", {}, tx.pdfFullHint))),
+        h("label", { class: "radio" }, h("input", { type: "radio", name: "what", value: "short" }), h("span", {}, h("b", {}, tx.pdfShort), h("small", {}, tx.pdfShortHint)))),
+      submit(tx.downloadIt)),
+    btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
+}
+const PDF_PHOTOS = 15 * 1024 * 1024; // a PDF a phone opens, and the account's app saves (20 MB at most)
+async function downloadStory(form) {
+  const tx = t(), c = st.car, d = c.details, full = form.what.value === "full";
+  busy(tx.preparing);
+  try {
+    const today = D.localDay(Date.now()), name = carName(c);
+    const doc = createPdf({ title: `${name} · ${tx.pdfTitle}`, footer: tx.pdfFooter(fmtDate(today)), pageOf: tx.pageOf });
+    const strip = (label) => label.replace(/ \(.*\)$/, "");
+    const hide = full ? [] : ["cost", "note", "company", "policy", "covers", "kind", "litres", "full"];
+    const last = lastDated(c), s = carStats(c.entries, { registered: d.registered, since: d.since });
+    doc.text(name, { bold: true, size: 20, gap: 0 }).text(`${tx.pdfTitle} · ${full ? tx.pdfFull : tx.pdfShort}`, { dim: true, size: 11 }).rule();
+    for (const [k, v] of [[strip(tx.vin), d.vin], [strip(tx.plate), d.plate], [tx.registered, d.registered ? fmtDate(d.registered) : d.year], [tx.sinceTitleOther, sinceText(d.since)], [tx.latestReading, last ? `${tx.lastKm(last.km)} (${fmtDate(last.date)})` : ""]]) if (v) doc.pair(k, String(v));
+    const dues = duesOf(c).filter((x) => x.state !== "none" && (full || x.kind !== "insurance"));
+    if (dues.length) { doc.space(8).text(tx.dues, { bold: true, size: 13 }); for (const x of dues) doc.pair(tx.dueNames[x.kind], [x.date ? fmtDate(x.date) : null, x.km ? tx.lastKm(x.km) : null].filter(Boolean).join(` ${tx.or} `)); }
+    if (full) {
+      const sums = [[tx.spentTotal, s.spentTotal ? tx.money(s.spentTotal) : ""], [tx.costPerKm, s.costPerKm ? tx.money(s.costPerKm) : ""], [tx.consumption, s.consumption ? `${tx.num(s.consumption, 1)} l/100 km` : ""], [tx.kmDriven, s.kmDriven ? tx.num(s.kmDriven) : ""]].filter((x) => x[1]);
+      if (sums.length) { doc.space(8).text(tx.stats, { bold: true, size: 13 }); for (const [k, v] of sums) doc.pair(k, v); }
+    }
+    doc.space(10).text(tx.story, { bold: true, size: 13 });
+    const story = [
+      ...c.entries.filter((e) => full || (e.data && e.data.kind !== "insurance")).map((e) => ({ date: e.data ? e.data.date : "9999", e })),
+      ...c.voided.filter((e) => full || e.data.kind !== "insurance").map((e) => ({ date: e.data.date, e, gone: true })),
+      ...c.updates.filter((u) => ["moved", "received", "updated"].includes(u.kind)).map((u) => ({ date: u.date, u })),
+    ].filter((x) => x.u || (x.e.data && x.e.data.date)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : ((a.e || a.u).blockNumber - (b.e || b.u).blockNumber)));
+    let weight = 0, left = 0;
+    for (const x of story) {
+      doc.keep(60).rule(5);
+      if (x.u) {
+        doc.split({ moved: tx.versionMoved, received: tx.versionReceived }[x.u.kind] || tx.detailsUpdated, fmtDate(x.date), { size: 10.5 });
+        if (x.u.kind === "updated" && x.u.change) {
+          for (const [f, a, b] of detailChanges(x.u.change.before, x.u.change.after)) doc.text(`${detailLabel(f)}: ${tx.fromTo(a || "—", b || "—")}`, { dim: true, size: 9.5, gap: 1 });
+          const why = x.u.change.after.why;
+          if (why) doc.text(`${tx.reason}: ${reasonText(full ? why : { reason: why.reason }, tx.whys)}`, { dim: true, size: 9.5 });
+        }
+        continue;
+      }
+      const { e } = x, v = e.data;
+      doc.split(tx.kinds[v.kind] || v.kind, fmtDate(v.date));
+      if (x.gone) doc.text(`${tx.notCounted}: ${reasonText(full ? v.fix : { reason: v.fix.reason })}`, { dim: true });
+      if (e.previous) doc.text(tx.previousOwner, { dim: true, size: 9.5, gap: 1 });
+      if (full && v.by && typeof v.by.tag === "string") doc.text(tx.addedBy(v.by.tag), { dim: true, size: 9.5, gap: 1 });
+      for (const [k, label, value] of entryRows(v)) {
+        if (k === "kind" || k === "date" || hide.includes(k)) continue;
+        doc.pair(label, k === "km" ? `${value} (${e.sealOk ? tx.kmOk.toLowerCase() : tx.kmBad})` : String(value), { left: 150, size: 10 });
+      }
+      if (e.down) doc.text(tx.kmDown(e.down, Number(v.km)), { size: 9.5 });
+      if (e.beforeRegistration) doc.text(tx.beforeRegistration, { size: 9.5 });
+      const versions = [...(e.history || []), e];
+      for (let i = 1; i < versions.length; i++) {
+        if (!versions[i - 1].data || versions[i].data.fix.void) continue;
+        const changes = entryChanges(versions[i - 1].data, versions[i].data).filter((ch) => !hide.includes(ch[0]) || ch[0] === "kind");
+        if (!full && !changes.length) continue;
+        doc.text(`${tx.corrected}. ${changes.map(([, label, a, b]) => `${label}: ${tx.fromTo(a || "—", b || "—")}`).join("; ")}${changes.length ? ". " : ""}${tx.reason}: ${reasonText(full ? versions[i].data.fix : { reason: versions[i].data.fix.reason })}`, { dim: true, size: 9.5 });
+      }
+      if (full && Array.isArray(v.photos) && !x.gone) {
+        const ready = [];
+        for (const p of v.photos.slice(0, 2 * MAX_PHOTOS)) {
+          if (weight > PDF_PHOTOS) { left++; continue; }
+          try {
+            const small = await reencode(new Blob([await photoBytes(c, p.ref, p.hash, p.kid || e.kid)], { type: "image/jpeg" }), 1100, 0.72);
+            URL.revokeObjectURL(small.url);
+            weight += small.bytes.length;
+            ready.push(small);
+          } catch { left++; }
+        }
+        for (let i = 0; i < ready.length; i += 3) doc.photos(ready.slice(i, i + 3));
+      }
+    }
+    const hidden = c.entries.filter((e) => !e.data).length;
+    if (hidden) doc.rule(5).text(tx.previousHidden(hidden), { dim: true });
+    if (left) doc.rule(5).text(tx.photosLeft(left), { dim: true });
+    saveFile(doc.finish(), "application/pdf", fileName(d.make, d.model, d.plate || "", tx.storyFile, today) + ".pdf");
+    st.view = "car";
+    say(tx.downloadDone, "ok");
+  } catch (e) { say(errorText(e)); }
 }
 
 /** What will be sealed, before the account is asked: every value, what stays encrypted, what becomes public. */
@@ -1603,22 +1961,26 @@ function viewReview() {
   if (r.type === "sell") return viewReviewSell(r);
   if (r.type === "share") return viewReviewShare(r);
   const waiting = r.type === "waiting", toOwner = r.type === "entry" && st.car.use; // confirmed by the owner, or sent to them
-  const above = waiting || toOwner ? P.readingAbove(readingsOf(st.car), v) : null;
+  const above = (waiting || toOwner) && E.hasKm(v) ? P.readingAbove(readingsOf(st.car), v) : null;
   const photos = waiting ? r.photos : r.type === "entry" ? st.photos || [] : [];
+  const fix = r.type === "entry" && v.fix, changes = fix && !r.gone ? entryChanges(r.old, v) : [];
   const rows = r.type === "car"
     ? [[tx.vin.replace(/ \(.*\)$/, ""), v.vin], [tx.make, v.make], [tx.model, v.model], [tx.trim.replace(/ \(.*\)$/, ""), v.trim], [tx.registered, fmtDate(v.registered)], [tx.plate.replace(/ \(.*\)$/, ""), v.plate], [tx.sinceTitle, sinceText(v.since)], [tx.startKm, tx.lastKm(v.km)]]
-    : [[tx.kind, tx.kinds[v.kind] || v.kind], [tx.date, fmtDate(v.date)], [tx.km, tx.lastKm(v.km)], [tx.cost.replace(/ \(.*\)$/, ""), v.costCents !== undefined ? tx.money(v.costCents) : ""], [tx.litres.replace(/ \(.*\)$/, ""), v.litres !== undefined ? tx.num(v.litres, 2) : ""], [tx.note.replace(/ \(.*\)$/, ""), v.note]];
+    : entryRows(v).map(([, label, value]) => [label, value]);
   return h("section", { class: "panel review" },
-    h("h2", {}, r.type === "car" ? tx.reviewCarTitle : toOwner ? tx.reviewSendTitle : tx.reviewEntryTitle),
+    h("h2", {}, r.type === "car" ? tx.reviewCarTitle : fix ? tx.reviewFixTitle : toOwner ? tx.reviewSendTitle : tx.reviewEntryTitle),
     r.type === "car" ? null : h("p", { class: "dim" }, st.car.use ? useName(st.car.use) : carName(st.car)),
     waiting ? h("p", {}, tx.addedBy(r.waiting.profile.tag)) : null,
-    h("p", { class: "forever" }, toOwner ? tx.reviewSendNote(st.car.use.ownerProfile.tag) : tx.reviewForever),
+    h("p", { class: "forever" }, toOwner ? tx.reviewSendNote(st.car.use.ownerProfile.tag) : fix ? (r.gone ? tx.reviewGone : tx.reviewFixForever) : tx.reviewForever),
     above !== null ? h("p", { class: "warn" }, tx.kmAbove(above)) : null,
     r.vinWarning ? h("p", { class: "warn" }, tx.vinCheck) : null,
     r.duplicate ? h("p", { class: "warn" }, tx.alreadyInLogbook) : null,
     r.certified ? h("p", { class: "msg err" }, tx.alreadyCertified) : null,
     h("h3", { class: "sub" }, toOwner ? tx.reviewPrivateSend : waiting || (r.type === "entry" && (st.car.people || []).some((p) => p.scope === "story")) ? tx.reviewPrivateShared : tx.reviewPrivate),
-    h("dl", { class: "details" }, rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => [h("dt", {}, k), dd(val)])),
+    h("dl", { class: "details" }, fix ? h("dt", {}, tx.reason) : null, fix ? h("dd", {}, reasonText(v.fix)) : null,
+      rows.filter((x) => x[1] !== "" && x[1] !== undefined && x[1] !== null).map(([k, val]) => { const ch = changes.find((x) => x[1] === k); return [h("dt", {}, k), ch ? h("dd", {}, h("s", { class: "dim" }, ch[2] || "—"), " → ", h("b", {}, ch[3] || "—")) : dd(val)]; }),
+      changes.filter((ch) => !ch[3]).map((ch) => [h("dt", {}, ch[1]), h("dd", {}, h("s", { class: "dim" }, ch[2]), " → ", h("b", {}, "—"))])),
+    v.kind === "insurance" ? h("p", { class: "dim small" }, tx.policyPrivate) : null,
     photos.length ? h("div", { class: "thumbs" }, photos.map((p) => h("img", { src: p.url, alt: "", class: "thumb" }))) : null,
     toOwner ? null : [h("h3", { class: "sub" }, tx.reviewPublic),
       h("p", { class: "dim" }, r.type === "car" ? tx.publicCar : tx.publicEntry),
@@ -1631,13 +1993,11 @@ function viewReview() {
 
 function viewReviewDetails(r) {
   const tx = t();
-  const label = { make: tx.make, model: tx.model, trim: tx.trim.replace(/ \(.*\)$/, ""), registered: tx.registered, plate: tx.plate.replace(/ \(.*\)$/, ""), since: tx.sinceTitle };
-  const show = (f, v) => (f === "registered" && v ? fmtDate(v) : v || "—");
   return h("section", { class: "panel review" },
     h("h2", {}, tx.reviewDetailsTitle), h("p", { class: "dim" }, carName(st.car)),
     h("p", { class: "forever" }, tx.reviewDetailsForever),
     h("h3", { class: "sub" }, tx.reviewPrivate),
-    h("dl", { class: "details changes" }, r.changes.map(([f, a, b]) => [h("dt", {}, label[f]), h("dd", {}, h("s", { class: "dim" }, show(f, a)), " → ", h("b", {}, show(f, b)))])),
+    h("dl", { class: "details changes" }, r.changes.map(([f, a, b]) => [h("dt", {}, detailLabel(f)), h("dd", {}, h("s", { class: "dim" }, a || "—"), " → ", h("b", {}, b || "—"))]), h("dt", {}, tx.reason), h("dd", {}, reasonText(r.values.why, tx.whys))),
     h("h3", { class: "sub" }, tx.reviewPublic),
     h("p", { class: "dim" }, tx.publicDetails),
     h("p", { class: "dim small" }, tx.reviewConfirms(1)),
@@ -1652,7 +2012,7 @@ function profileChip(p, extra) {
 }
 
 function viewReviewSell(r) {
-  const tx = t();
+  const tx = t(), hasPolicy = Object.keys(st.car.policyRing || {}).length > 0;
   const v = r.values;
   return h("section", { class: "panel review" },
     h("h2", {}, v.move ? tx.reviewMoveTitle : tx.reviewSellTitle), h("p", { class: "dim" }, carName(st.car)),
@@ -1662,7 +2022,8 @@ function viewReviewSell(r) {
     v.move ? null : h("dl", { class: "details" }, h("dt", {}, tx.withEntriesLabel), h("dd", {}, v.withEntries ? tx.withEntriesYes : tx.withEntriesNo)),
     (st.car.waiting || []).length ? h("p", { class: "warn" }, tx.saleWaiting(st.car.waiting.length)) : null,
     (st.car.people || []).length ? h("p", { class: "warn" }, v.move ? tx.movePeople : tx.salePeople) : null,
-    h("p", { class: "dim" }, v.move ? tx.moveNote : v.withEntries ? tx.sellWithEntriesNote : tx.sellWithoutEntriesNote),
+    h("p", { class: "dim" }, v.move ? tx.moveNote : hasPolicy ? tx.policyNotSold : null),
+    v.move ? null : h("p", { class: "dim" }, v.withEntries ? tx.sellWithEntriesNote : tx.sellWithoutEntriesNote),
     h("h3", { class: "sub" }, tx.reviewPublic),
     h("p", { class: "dim" }, tx.publicSell),
     h("p", { class: "dim small" }, tx.reviewConfirms(2) + " " + tx.needAdminNote),
@@ -1724,6 +2085,7 @@ function viewEditCar() {
         field(tx.plate, { type: "text", name: "plate", maxlength: "12", value: d.plate || "", autocapitalize: "characters" })),
       sinceFields(d.since),
       d.since ? null : h("p", { class: "dim small" }, tx.sinceMissingNote),
+      reasonFields("why", "whyNote", tx.whys),
       submit(tx.reviewChanges)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
 }
@@ -1731,6 +2093,7 @@ function viewEditCar() {
 // ------------------------------------------------------------------ photos in the story
 
 const photoUrls = new Map(); // ref -> object URL, for this page's life
+const photoBytes = async (car, ref, hash, kid) => C.decryptBlob(car.keyring[kid] || car.policyRing[kid] || car.key, kid, await fetchFile(ref, hash));
 /** Opens the photos on screen (fetched, checked against their fingerprint, decrypted with the car key). */
 async function loadPhotos() {
   const imgs = [...document.querySelectorAll("img[data-ref]")];
@@ -1739,9 +2102,7 @@ async function loadPhotos() {
     const ref = img.getAttribute("data-ref");
     try {
       if (!photoUrls.has(ref)) {
-        const bytes = await fetchFile(ref, img.getAttribute("data-hash"));
-        const kid = img.getAttribute("data-kid");
-        const plain = await C.decryptBlob(car.keyring[kid] || car.key, kid, bytes);
+        const plain = await photoBytes(car, ref, img.getAttribute("data-hash"), img.getAttribute("data-kid"));
         photoUrls.set(ref, URL.createObjectURL(new Blob([plain], { type: "image/jpeg" })));
       }
       img.src = photoUrls.get(ref);
@@ -1828,14 +2189,6 @@ function chartKinds(byKind) {
     })));
 }
 
-const { KINDS } = P;
-
-/** An inspection already due goes to the top of the page; one still ahead is among the statistics. */
-function viewInspection(car) {
-  const tx = t(), d = car.details || {};
-  const s = carStats(car.entries, { registered: d.registered, since: d.since });
-  return s.nextInspection && s.inspectionOverdue ? h("div", { class: "alert" }, h("b", {}, tx.inspectionAlert(fmtMonth(s.nextInspection))), h("p", { class: "dim small" }, tx.inspectionNote)) : null;
-}
 /** Four figures at a glance; all the others, the charts and the spending by period open on request. */
 function viewStats(car) {
   const tx = t();
@@ -1858,7 +2211,6 @@ function viewStats(car) {
     s.kmPerYearOwned ? [tx.num(s.kmPerYearOwned), car.use ? tx.kmPerYearOther : tx.kmPerYearOwned] : null,
     s.spent12 > 0 && s.spent12 !== s.spentTotal ? [tx.money(s.spent12), tx.spent12] : null,
     s.pricePerLitre ? [tx.money(s.pricePerLitre), tx.pricePerLitre] : null,
-    s.nextInspection && !s.inspectionOverdue ? [fmtMonth(s.nextInspection), tx.nextInspection] : null,
   ].filter(Boolean);
   const tileList = (list, cls = "") => h("div", { class: "tiles " + cls }, list.map(([n, label]) => h("div", { class: "tile" }, h("b", {}, n), h("span", {}, label))));
   const km = chartKm(s.track);
@@ -1888,7 +2240,6 @@ function viewStats(car) {
     tiles.length ? tileList(tiles.slice(0, 4), "car-tiles") : h("p", { class: "empty" }, tx.statsEmpty),
     tiles.length > 4 || km || s.entries > 1 ? fold("stats", tx.allStats,
       tiles.length > 4 ? tileList(tiles.slice(4), "car-tiles") : null,
-      s.nextInspection && !s.inspectionOverdue ? h("p", { class: "dim small" }, tx.inspectionNote) : null,
       km ? h("div", { class: "charts" }, km) : null,
       s.entries > 1 ? h("div", { class: "period-box" },
         h("h3", {}, tx.inPeriod, h("span", { class: "dim small" }, ` ${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`)),
@@ -1897,26 +2248,63 @@ function viewStats(car) {
         h("div", { class: "charts" }, periodCharts)) : null) : null);
 }
 
+/** Why something already sealed is corrected: a reason from the list, and words when it is another one. */
+function reasonFields(name, noteName, words) {
+  const tx = t(), chosen = (st.drafts[st.view] || {})[name] || "";
+  return [h("label", {}, tx.reasonAsk, h("select", { name, onchange: () => render() }, h("option", { value: "" }, tx.choose), Object.entries(words).map(([k, label]) => h("option", { value: k, selected: chosen === k ? true : null }, label)))),
+    h("label", {}, chosen === "other" ? tx.reasonNote : tx.reasonNoteOptional, h("input", { type: "text", name: noteName, maxlength: "200" }))];
+}
+
+/** A new entry, or the correction of one: only the fields its kind needs. */
 function viewEntry() {
-  const tx = t();
-  const today = new Date().toISOString().slice(0, 10);
-  const kinds = KINDS;
-  return h("section", { class: "panel" }, h("h2", {}, tx.newEntry), h("p", { class: "dim" }, st.car.use ? useName(st.car.use) : carName(st.car)),
+  const tx = t(), c = st.car, fixing = st.fixing, draft = st.drafts.entry || {};
+  const today = D.localDay(Date.now());
+  const kinds = c.use ? P.KINDS : KINDS;
+  const start = fixing && fixing.data.kind === "start";
+  const kind = start ? "start" : kinds.includes(draft.kind) ? draft.kind : kinds[0];
+  const gone = fixing && E.VOIDS.includes(draft.reason);
+  const latest = readingsOf(c).reduce((a, x) => (a === null || x.km > a ? x.km : a), null);
+  // A renewal starts where the latest one ends, with the same company and covers.
+  const before = (k) => (c.entries || []).filter((e) => e.data && !e.previous && e.data.kind === k && isDay(e.data.until)).map((e) => e.data).sort((a, b) => (a.until < b.until ? 1 : -1))[0] || null;
+  const policy = kind === "insurance" ? before("insurance") : null, ins = (policy && policy.ins) || {};
+  const from = policy && Date.parse(policy.until) > Date.parse(today) - 30 * 86400000 ? policy.until : today;
+  const paid = kind === "tax" ? before("tax") : null;
+  const date = (label) => field(label, { type: "date", name: "date", value: today, max: today, required: true });
+  const km = () => field(tx.km, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true }, latest !== null ? tx.latestKm(tx.lastKm(latest)) : null);
+  const cost = () => field(tx.cost, { type: "text", name: "cost", inputmode: "decimal" });
+  const note = () => h("label", {}, tx.note, h("textarea", { name: "note", rows: "3", maxlength: "1000" }), h("span", { class: "hint" }, tx.noteHint));
+  const grid = (...x) => h("div", { class: "grid2" }, x);
+  const check = (name, label, hint, on) => h("label", { class: "radio" }, h("input", { type: "checkbox", name, checked: on ? true : null }), h("span", {}, h("b", {}, label), hint ? h("small", {}, hint) : null));
+  const more = (label, ...x) => h("details", { class: "fold", open: draft.note || (kind === "insurance" && (draft.policy || fixing)) ? true : null }, h("summary", {}, label), h("div", { class: "fold-in more" }, x));
+  const fields = gone ? h("p", { class: "dim" }, draft.reason === "double" ? tx.doubleNote : tx.wrongCarNote)
+    : kind === "start" ? [km(), more(tx.note, note())]
+    : kind === "fuel" ? [grid(km(), cost()), grid(field(tx.litres, { type: "text", name: "litres", inputmode: "decimal" }, tx.litresHint), date(tx.date)), check("full", tx.fullTank, tx.fullHint)]
+    : kind === "insurance" ? [field(tx.company, { type: "text", name: "company", maxlength: "80", value: ins.company || "", required: true }),
+      grid(field(tx.coverFrom, { type: "date", name: "from", value: from, required: true, onchange: (e) => { const u = e.target.form.until; if (isDay(e.target.value)) u.value = addYears(e.target.value, 1); } }),
+        field(tx.coverUntil, { type: "date", name: "until", value: addYears(from, 1), required: true })), cost(),
+      more(tx.morePolicy, field(tx.policy, { type: "text", name: "policy", maxlength: "60", value: ins.policy || "", autocapitalize: "characters", spellcheck: "false" }),
+        h("fieldset", { class: "choice" }, h("legend", {}, tx.coversTitle), E.COVERS.map((k) => check("cover_" + k, tx.covers[k], null, (ins.covers || []).includes(k)))), note()),
+      h("p", { class: "dim small" }, tx.policyPrivate)]
+    : kind === "tax" ? [grid(field(tx.paidUntil, { type: "date", name: "until", value: paid ? addYears(paid.until, 1) : "", required: true }), date(tx.date)), cost()]
+    : kind === "service" ? [grid(date(tx.date), km()), cost(), h("fieldset", { class: "choice" }, h("legend", {}, tx.nextServiceOptional), grid(field(tx.byDate, { type: "date", name: "nextDate", min: today }), field(tx.atKm, { type: "number", name: "nextKm", min: "0", inputmode: "numeric" })), h("span", { class: "hint" }, tx.nextServiceHint)), note()]
+    : kind === "km" || kind === "note" ? [grid(date(tx.date), km()), note()]
+    : [grid(date(tx.date), km()), cost(), note()];
+  const kept = fixing && !gone ? (fixing.data.photos || []).length : 0;
+  const room = MAX_PHOTOS - kept;
+  return h("section", { class: "panel" }, h("h2", {}, fixing ? tx.correctTitle : tx.newEntry), h("p", { class: "dim" }, c.use ? useName(c.use) : carName(c)),
+    fixing ? h("p", { class: "dim" }, tx.correctLead(tx.kinds[fixing.data.kind] || "", fmtDate(fixing.data.date))) : null,
     form(addEntry,
-      h("label", {}, tx.kind, h("select", { name: "kind" }, kinds.map((k) => h("option", { value: k }, tx.kinds[k])))),
-      h("div", { class: "grid2" },
-        field(tx.date, { type: "date", name: "date", value: today, max: today, required: true }),
-        field(tx.km, { type: "number", name: "km", min: "0", inputmode: "numeric", required: true })),
-      h("div", { class: "grid2" },
-        field(tx.cost, { type: "text", name: "cost", inputmode: "decimal" }),
-        field(tx.litres, { type: "text", name: "litres", inputmode: "decimal" }, tx.litresHint)),
-      h("label", {}, tx.note, h("textarea", { name: "note", rows: "3", maxlength: "1000" }), h("span", { class: "hint" }, tx.noteHint)),
-      h("div", { class: "photos-field" },
+      fixing ? reasonFields("reason", "reasonNote", tx.reasons) : null,
+      start || gone ? null : h("label", {}, tx.kind, h("select", { name: "kind", onchange: () => render() }, kinds.map((k) => h("option", { value: k, selected: k === kind ? true : null }, tx.kinds[k])))),
+      fields,
+      gone || start ? null : h("div", { class: "photos-field" },
         h("span", { class: "label" }, tx.photos),
+        kept ? h("span", { class: "hint" }, tx.keptPhotos(kept)) : null,
         (st.photos || []).length ? h("div", { class: "thumbs" }, st.photos.map((p, i) => h("span", { class: "thumb-wrap" }, h("img", { src: p.url, alt: "", class: "thumb" }), h("button", { type: "button", class: "thumb-x", "aria-label": tx.removePhoto, onclick: () => removePhoto(i) }, "×")))) : null,
-        (st.photos || []).length < MAX_PHOTOS ? h("label", { class: "file-btn" }, tx.addPhoto, h("input", { type: "file", accept: "image/*", multiple: true, onchange: (e) => addPhotos(e.target) })) : null,
+        (st.photos || []).length < room ? h("label", { class: "file-btn" }, tx.addPhoto, h("input", { type: "file", accept: "image/*", multiple: true, onchange: (e) => addPhotos(e.target) })) : null,
         h("span", { class: "hint" }, tx.photosHint)),
-      submit(st.car.use ? tx.checkEntry : tx.saveEntry)),
+      kind === "fuel" && !gone || kind === "tax" && !gone ? more(tx.note, note()) : null,
+      submit(c.use ? tx.checkEntry : tx.goOn)),
     btn(tx.back, () => { st.msg = null; st.view = "car"; render(); }, "link"));
 }
 
@@ -1952,15 +2340,14 @@ function render() {
   keepDraft();
   document.documentElement.lang = st.lang;
   document.title = tx.title;
-  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview, editCar: viewEditCar, sell: viewSell, receive: viewReceive, share: viewShare, invite: viewInvite };
+  const views = { start: viewStart, keyNew: viewKeyNew, keyWords: viewKeyWords, unlock: viewUnlock, recover: viewRecover, cars: viewCars, add: viewAdd, car: viewCar, entry: viewEntry, review: viewReview, editCar: viewEditCar, sell: viewSell, receive: viewReceive, share: viewShare, invite: viewInvite, download: viewDownload };
   document.getElementById("app").replaceChildren(...[
     h("header", { class: "top" },
       h("a", { class: "brand", href: "/" }, h("span", { class: "logo" }, "Car", h("b", {}, "Trace")), h("span", { class: "dim" }, " · " + tx.brandSub)),
       h("div", { class: "top-actions" },
-        st.account ? null : langBtn("ghost small"),
-        st.account ? btn(tx.signOut, signOut, "ghost small") : null)),
+        st.account ? null : langBtn("ghost small"))),
     st.msg ? h("div", { class: "msg " + st.msg.cls, role: "status" }, st.msg.text) : null,
-    h("main", {}, (views[st.view] || viewStart)()),
+    h("main", {}, (views[st.view] || viewStart)(), st.account && ["keyNew", "keyWords", "unlock", "recover"].includes(st.view) ? signOutBtn() : null),
     st.busy ? h("div", { class: "busy", role: "status" }, h("span", { class: "spin" }), st.busy) : null,
     st.lightbox ? h("div", { class: "lightbox", role: "dialog", onclick: () => { st.lightbox = null; render(); } }, h("img", { src: st.lightbox, alt: "" }), h("button", { type: "button", class: "ghost small" }, t().close)) : null,
     h("footer", { class: "foot" },
